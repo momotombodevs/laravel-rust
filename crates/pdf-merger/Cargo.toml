@@ -1,0 +1,24 @@
+[package]
+name = "laravel-pdf-merger"
+version = "0.1.0"
+description = "Merge PDF files for Laravel Rust: whole documents or selected pages, from paths, bytes or storage disks. Rust port of webklex/laravel-pdfmerger. Community package, not affiliated with Laravel."
+readme = "README.md"
+keywords = ["laravel", "laravel-rust", "pdf", "merge"]
+categories = ["web-programming"]
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+include = ["/src/", "/tests/", "/examples/", "/README.md", "/LICENSE.md", "/CHANGELOG.md"]
+
+[dependencies]
+laravel-rust = { workspace = true }
+lopdf = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+laravel-rust = { workspace = true }
+
+[lints]
+workspace = true

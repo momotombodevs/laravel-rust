@@ -1,0 +1,298 @@
+//! Integration tests: merging generated PDFs, and the merger inside a Laravel Rust application.
+
+use laravel::foundation::ApplicationBuilder;
+use laravel::http::Download;
+use laravel::storage;
+use laravel::testing::prelude::*;
+use laravel_pdf_merger::{
+    Pages, PdfMergeError, PdfMerger, PdfMergerConfig, PdfMergerServiceProvider,
+};
+use lopdf::content::{Content, Operation};
+use lopdf::{Document, Object, Stream, dictionary};
+
+/// A PDF whose page N reads "{label} pN".
+fn pdf(label: &str, pages: u32) -> Vec<u8> {
+    let mut doc = Document::with_version("1.5");
+    let pages_id = doc.new_object_id();
+    let font_id = doc.add_object(dictionary! {
+        "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Courier",
+    });
+    let resources_id = doc.add_object(dictionary! { "Font" => dictionary! { "F1" => font_id } });
+
+    let mut kids = Vec::new();
+    for number in 1..=pages {
+        let content = Content {
+            operations: vec![
+                Operation::new("BT", vec![]),
+                Operation::new("Tf", vec!["F1".into(), 24.into()]),
+                Operation::new("Td", vec![72.into(), 720.into()]),
+                Operation::new(
+                    "Tj",
+                    vec![Object::string_literal(format!("{label} p{number}"))],
+                ),
+                Operation::new("ET", vec![]),
+            ],
+        };
+        let content_id = doc.add_object(Stream::new(dictionary! {}, content.encode().unwrap()));
+        let page_id = doc.add_object(dictionary! {
+            "Type" => "Page", "Parent" => pages_id, "Contents" => content_id,
+        });
+        kids.push(page_id.into());
+    }
+
+    // MediaBox and Resources are inherited from the page tree, as many generators write them.
+    doc.objects.insert(
+        pages_id,
+        Object::Dictionary(dictionary! {
+            "Type" => "Pages", "Kids" => kids, "Count" => pages,
+            "Resources" => resources_id,
+            "MediaBox" => vec![0.into(), 0.into(), 595.into(), 842.into()],
+        }),
+    );
+    let catalog_id = doc.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages_id });
+    doc.trailer.set("Root", catalog_id);
+
+    let mut bytes = Vec::new();
+    doc.save_to(&mut bytes).unwrap();
+    bytes
+}
+
+/// The text of every page of a PDF, in order.
+fn page_texts(bytes: &[u8]) -> Vec<String> {
+    let doc = Document::load_mem(bytes).unwrap();
+    let count = doc.get_pages().len() as u32;
+    (1..=count)
+        .map(|page| doc.extract_text(&[page]).unwrap().trim().to_owned())
+        .collect()
+}
+
+#[test]
+fn merges_every_page_in_the_order_documents_are_added() {
+    let merged = PdfMerger::new()
+        .add_bytes(pdf("A", 2), Pages::All)
+        .unwrap()
+        .add_bytes(pdf("B", 3), Pages::All)
+        .unwrap()
+        .merge()
+        .unwrap();
+
+    assert_eq!(merged.page_count(), 5);
+    assert_eq!(
+        page_texts(merged.as_bytes()),
+        ["A p1", "A p2", "B p1", "B p2", "B p3"]
+    );
+}
+
+#[test]
+fn takes_selected_pages_in_the_requested_order_even_twice() {
+    let merged = PdfMerger::new()
+        .add_bytes(pdf("A", 3), Pages::list([3, 1, 3]))
+        .unwrap()
+        .add_bytes(pdf("B", 5), "2-3".parse::<Pages>().unwrap())
+        .unwrap()
+        .merge()
+        .unwrap();
+
+    assert_eq!(
+        page_texts(merged.as_bytes()),
+        ["A p3", "A p1", "A p3", "B p2", "B p3"]
+    );
+}
+
+#[test]
+fn keeps_inherited_page_size_and_fonts() {
+    let merged = PdfMerger::new()
+        .add_bytes(pdf("A", 1), Pages::All)
+        .unwrap()
+        .merge()
+        .unwrap();
+
+    let doc = Document::load_mem(merged.as_bytes()).unwrap();
+    let page = doc.get_dictionary(doc.get_pages()[&1]).unwrap();
+    assert_eq!(
+        page.get(b"MediaBox").unwrap(),
+        &Object::Array(vec![0.into(), 0.into(), 595.into(), 842.into()])
+    );
+    assert!(
+        page.get_deref(b"Resources", &doc)
+            .unwrap()
+            .as_dict()
+            .unwrap()
+            .has(b"Font")
+    );
+}
+
+#[test]
+fn duplex_merge_starts_each_document_on_a_new_sheet() {
+    let merged = PdfMerger::new()
+        .add_bytes(pdf("A", 3), Pages::All)
+        .unwrap()
+        .add_bytes(pdf("B", 2), Pages::All)
+        .unwrap()
+        .add_bytes(pdf("C", 1), Pages::All)
+        .unwrap()
+        .duplex_merge()
+        .unwrap();
+
+    // A has 3 pages, so a blank page follows it; B has 2; C is last, so nothing follows it.
+    assert_eq!(
+        page_texts(merged.as_bytes()),
+        ["A p1", "A p2", "A p3", "", "B p1", "B p2", "C p1"]
+    );
+}
+
+#[test]
+fn a_missing_page_is_an_error_not_a_panic() {
+    let error = PdfMerger::new()
+        .add_bytes(pdf("A", 2), Pages::list([3]))
+        .unwrap_err();
+
+    assert!(matches!(
+        error,
+        PdfMergeError::PageOutOfRange {
+            page: 3,
+            total: 2,
+            ..
+        }
+    ));
+    assert_eq!(
+        error.to_string(),
+        "`document 1` has 2 pages, so page 3 does not exist"
+    );
+}
+
+#[test]
+fn bytes_that_are_not_a_pdf_are_rejected() {
+    let error = PdfMerger::new()
+        .add_bytes(b"not a pdf", Pages::All)
+        .unwrap_err();
+
+    assert!(matches!(error, PdfMergeError::Unreadable { .. }));
+}
+
+#[test]
+fn merging_nothing_is_an_error() {
+    assert!(matches!(
+        PdfMerger::new().merge(),
+        Err(PdfMergeError::NothingToMerge)
+    ));
+}
+
+#[test]
+fn saves_to_a_file_and_reads_from_a_path() {
+    let dir = std::env::temp_dir().join(format!("pdf-merger-{}", std::process::id()));
+    let source = dir.join("in/a.pdf");
+    std::fs::create_dir_all(source.parent().unwrap()).unwrap();
+    std::fs::write(&source, pdf("A", 2)).unwrap();
+
+    let target = dir.join("out/merged.pdf");
+    PdfMerger::new()
+        .add_path(&source, Pages::list([2]))
+        .unwrap()
+        .merge()
+        .unwrap()
+        .save(&target)
+        .unwrap();
+
+    assert_eq!(page_texts(&std::fs::read(&target).unwrap()), ["A p2"]);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+fn configure() -> ApplicationBuilder {
+    Application::configure()
+        .for_testing(env!("CARGO_MANIFEST_DIR"))
+        .with_providers(|providers| {
+            providers.add(PdfMergerServiceProvider);
+        })
+        .with_routing(|routing, _| {
+            routing.web(|route| {
+                route.get("/merged/download", async || -> laravel::Result<Download> {
+                    let config = laravel::config().section::<PdfMergerConfig>().clone();
+                    let merged = PdfMerger::with_config(&config)
+                        .add_bytes(pdf("A", 1), Pages::All)?
+                        .add_bytes(pdf("B", 1), Pages::All)?
+                        .merge()?;
+                    Ok(merged.download())
+                });
+                route.get("/merged/inline", async || -> laravel::Result<Download> {
+                    let merged = PdfMerger::new()
+                        .file_name("Expediente 7.pdf")
+                        .add_bytes(pdf("A", 1), Pages::All)?
+                        .merge()?;
+                    Ok(merged.inline())
+                });
+            });
+        })
+}
+
+fn create() -> Application {
+    configure().create()
+}
+
+#[laravel::test(app = create)]
+async fn downloads_the_merged_pdf(app: Application) {
+    app.get("/merged/download")
+        .await
+        .assert_ok()
+        .assert_header("content-type", "application/pdf")
+        .assert_download("merged.pdf");
+}
+
+#[laravel::test]
+async fn the_download_name_comes_from_the_environment() {
+    configure()
+        .with_envs([("PDF_MERGER_FILE_NAME", "expediente.pdf")])
+        .create()
+        .get("/merged/download")
+        .await
+        .assert_ok()
+        .assert_download("expediente.pdf");
+}
+
+#[laravel::test(app = create)]
+async fn shows_the_merged_pdf_in_the_browser(app: Application) {
+    app.get("/merged/inline")
+        .await
+        .assert_ok()
+        .assert_header("content-type", "application/pdf")
+        .assert_header(
+            "content-disposition",
+            "inline; filename=\"Expediente 7.pdf\"",
+        );
+}
+
+#[laravel::test(app = create)]
+async fn reads_from_and_writes_to_storage_disks(_app: Application) -> laravel::Result<()> {
+    let disk = storage::fake("local")?;
+    disk.put("invoices/1.pdf", pdf("Invoice", 2)).await?;
+    disk.put("annexes/1.pdf", pdf("Annex", 4)).await?;
+
+    let merged = PdfMerger::new()
+        .add_from_disk("local", "invoices/1.pdf", Pages::All)
+        .await?
+        .add_from_disk("local", "annexes/1.pdf", Pages::list([1, 4]))
+        .await?
+        .merge()?;
+    merged.save_to_disk("local", "case-files/1.pdf").await?;
+
+    disk.assert_exists("case-files/1.pdf").await;
+    let stored = disk.get("case-files/1.pdf").await?;
+    assert_eq!(
+        page_texts(&stored),
+        ["Invoice p1", "Invoice p2", "Annex p1", "Annex p4"]
+    );
+
+    Ok(())
+}
+
+#[laravel::test(app = create)]
+async fn a_missing_file_on_a_disk_is_an_error(_app: Application) -> laravel::Result<()> {
+    storage::fake("local")?;
+
+    let result = PdfMerger::new()
+        .add_from_disk("local", "nope.pdf", Pages::All)
+        .await;
+
+    assert!(result.is_err());
+    Ok(())
+}
