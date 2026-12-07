@@ -1,0 +1,25 @@
+# Paquetes pendientes
+
+Especificaciones de los paquetes que faltan por construir en este monorepo. Cada archivo dice qué portar, qué ofrece Laravel Rust para hacerlo, cómo armarlo, qué probar y qué falta verificar. Están escritas para que las complete una persona o un agente siguiendo `AGENTS.md`.
+
+Estado al 7 de diciembre de 2026, revisado en crates.io. Los dos primeros son los que necesita Venís, si se construye sobre Laravel Rust; lo demás que Venís usa (QR, enlaces cortos, "agregar al calendario", imágenes de vista previa y estadísticas) ya existe como crates de otros: `laravel-qrcode`, `laravel-short-url`, `spatie-calendar-links`, `spatie-laravel-og-image` y `laravel-trend`.
+
+| Paquete | Port de | Descargas en Packagist | Esfuerzo | Estado |
+| --- | --- | --- | --- | --- |
+| [laravel-mobile-pass](laravel-mobile-pass.md) | `spatie/laravel-mobile-pass` | 287 mil | 1–2 semanas | Libre. Para Venís: boletos en Apple Wallet y Google Wallet. Riesgo: es de Spatie, que porta sus paquetes |
+| [laravel-share](laravel-share.md) | `jorenvanhocht/laravel-share` | 1.4 M | 1 día | Libre. Para Venís: compartir invitaciones por WhatsApp y otras redes |
+| [laravel-sentry](laravel-sentry.md) | `sentry/sentry-laravel` | 165 M | 2–3 días | Libre. Investigación hecha, código sin empezar |
+| [laravel-clockwork](laravel-clockwork.md) | `itsgoingd/clockwork` | 34 M | 1 semana | Libre |
+| [laravel-translatable-tables](laravel-translatable-tables.md) | `astrotomic/laravel-translatable` | 9.7 M | 4–5 días | Libre (el de Spatie, con JSON, ya existe) |
+| [laravel-authentication-log](laravel-authentication-log.md) | `rappasoft/laravel-authentication-log` | 2.8 M | 2–3 días | Libre |
+| [laravel-page-speed](laravel-page-speed.md) | `renatomarinho/laravel-page-speed` | 1.8 M | 1–2 días | Libre |
+| [laravel-oracle](laravel-oracle.md) | `yajra/laravel-oci8` | 3.7 M | — | Libre, pero no se puede como paquete hoy: lee el archivo |
+
+Antes de empezar cualquiera, confirma que el nombre sigue libre: `https://crates.io/api/v1/crates/<nombre>` debe responder 404. En el ecosistema salen unos 30 crates al día.
+
+## Cómo empezar un paquete
+
+1. Crea `crates/<nombre-corto>/` con la misma forma que `crates/pdf-merger/`: `Cargo.toml` que hereda de `[workspace.package]`, `src/lib.rs`, `src/provider.rs`, `src/config.rs`, `tests/package.rs`, `README.md`, `CHANGELOG.md` y `LICENSE.md`.
+2. Lee la documentación de la versión exacta del framework en `~/.cargo/registry/src/*/laravel-rust-0.2.0/docs/`. Cambia entre versiones menores.
+3. Cuando pasen `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` y `cargo test --workspace`, agrega la fila del crate al `README.md` de la raíz y publícalo siguiendo `PUBLICAR.md`.
+4. Mueve el archivo de su especificación a `docs/paquetes/hechos/`, o bórralo.

@@ -6,7 +6,7 @@ members = ["crates/*"]
 edition = "2024"
 rust-version = "1.99"
 license = "MIT"
-authors = ["Carlos Manuel Duarte Lopez <cambiar@example.com>"]
+authors = ["Carlos Manuel Duarte Lopez"]
 repository = "https://github.com/momotombodevs/laravel-rust"
 
 [workspace.dependencies]

@@ -46,9 +46,9 @@ A new package goes in `crates/<name>/`, inherits the workspace's package fields,
 
 ## Releasing
 
-Merging a new crate, or a version bump, into `main` publishes it: the release workflow publishes every crate whose current version is not on crates.io yet. It needs a repository secret named `CARGO_REGISTRY_TOKEN` with a crates.io API token that can publish new crates and update existing ones. A crate with `publish = false` is left alone.
+The full guide, in Spanish, is [PUBLICAR.md](PUBLICAR.md).
 
-The CI and release workflows are adapted from [laravel-rust/crates](https://github.com/laravel-rust/crates) (MIT).
+Merging a new crate, or a version bump, into `main` publishes it: the release workflow publishes every crate whose current version is not on crates.io yet. It needs a repository secret named `CARGO_REGISTRY_TOKEN` with a crates.io API token that can publish new crates and update existing ones. A crate with `publish = false` is left alone.
 
 ## License
 
