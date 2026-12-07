@@ -9,7 +9,7 @@ Estado al 7 de diciembre de 2026, revisado en crates.io. Los dos primeros son lo
 | [laravel-mobile-pass](laravel-mobile-pass.md) | `spatie/laravel-mobile-pass` | 287 mil | 1–2 semanas | Libre. Para Venís: boletos en Apple Wallet y Google Wallet. Riesgo: es de Spatie, que porta sus paquetes |
 | [laravel-share](hechos/laravel-share.md) | `jorenvanhocht/laravel-share` | 1.4 M | 1 día | Hecho: [`crates/share/`](../../crates/share) 0.1.0 |
 | [laravel-sentry](hechos/laravel-sentry.md) | `sentry/sentry-laravel` | 165 M | 2–3 días | Hecho: [`crates/sentry/`](../../crates/sentry) 0.1.0 |
-| [laravel-clockwork](laravel-clockwork.md) | `itsgoingd/clockwork` | 34 M | 1 semana | Libre |
+| [laravel-clockwork](hechos/laravel-clockwork.md) | `itsgoingd/clockwork` | 34 M | 1 semana | Hecho: [`crates/clockwork/`](../../crates/clockwork) 0.1.0 |
 | [laravel-translatable-tables](laravel-translatable-tables.md) | `astrotomic/laravel-translatable` | 9.7 M | 4–5 días | Libre (el de Spatie, con JSON, ya existe) |
 | [laravel-authentication-log](hechos/laravel-authentication-log.md) | `rappasoft/laravel-authentication-log` | 2.8 M | 2–3 días | Hecho: [`crates/authentication-log/`](../../crates/authentication-log) 0.1.0 |
 | [laravel-page-speed](hechos/laravel-page-speed.md) | `renatomarinho/laravel-page-speed` | 1.8 M | 1–2 días | Hecho: [`crates/page-speed/`](../../crates/page-speed) 0.1.0 |

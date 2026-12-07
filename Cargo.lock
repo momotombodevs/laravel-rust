@@ -1909,6 +1909,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "laravel-clockwork"
+version = "0.1.0"
+dependencies = [
+ "laravel-clockwork",
+ "laravel-rust",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "laravel-page-speed"
 version = "0.1.0"
 dependencies = [
