@@ -1,8 +1,8 @@
-# Paquetes pendientes
+# Paquetes
 
-Especificaciones de los paquetes que faltan por construir en este monorepo. Cada archivo dice qué portar, qué ofrece Laravel Rust para hacerlo, cómo armarlo, qué probar y qué falta verificar. Están escritas para que las complete una persona o un agente siguiendo `AGENTS.md`.
+Especificaciones de los paquetes de este monorepo. Cada archivo dice qué portar, qué ofrece Laravel Rust para hacerlo, cómo armarlo, qué probar y qué falta verificar. Están escritas para que las complete una persona o un agente siguiendo `AGENTS.md`. Las de los paquetes ya construidos están en `hechos/`; una especificación nueva va en esta carpeta y se agrega a la tabla.
 
-Estado al 7 de diciembre de 2026, revisado en crates.io. Los dos primeros son los que necesita Venís, si se construye sobre Laravel Rust; lo demás que Venís usa (QR, enlaces cortos, "agregar al calendario", imágenes de vista previa y estadísticas) ya existe como crates de otros: `laravel-qrcode`, `laravel-short-url`, `spatie-calendar-links`, `spatie-laravel-og-image` y `laravel-trend`.
+Estado al 7 de diciembre de 2026: los siete están construidos y ninguno está publicado todavía. Los dos primeros son los que necesita Venís, si se construye sobre Laravel Rust; lo demás que Venís usa (QR, enlaces cortos, "agregar al calendario", imágenes de vista previa y estadísticas) ya existe como crates de otros: `laravel-qrcode`, `laravel-short-url`, `spatie-calendar-links`, `spatie-laravel-og-image` y `laravel-trend`.
 
 | Paquete | Port de | Descargas en Packagist | Esfuerzo | Estado |
 | --- | --- | --- | --- | --- |
