@@ -2085,6 +2085,7 @@ name = "laravel-share"
 version = "0.1.0"
 dependencies = [
  "laravel-rust",
+ "laravel-share",
  "percent-encoding",
  "serde",
  "serde_json",

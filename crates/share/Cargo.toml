@@ -13,7 +13,6 @@ repository.workspace = true
 include = ["/src/", "/tests/", "/README.md", "/LICENSE.md", "/CHANGELOG.md"]
 
 [features]
-default = ["minijinja"]
 minijinja = ["laravel-rust/minijinja"]
 
 [dependencies]
@@ -25,6 +24,7 @@ url = "2.5"
 
 [dev-dependencies]
 laravel-rust = { workspace = true }
+laravel-share = { path = ".", features = ["minijinja"] }
 serde_json = "1"
 
 [lints]

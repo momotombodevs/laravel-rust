@@ -31,10 +31,10 @@ Application::configure()
     })
 ```
 
-An application that renders only Inertia pages can leave out MiniJinja and the `share_links` function:
+To use the `share_links` function in MiniJinja views, turn on the `minijinja` feature. An application that renders only Inertia pages leaves it off, so MiniJinja isn't compiled in:
 
 ```shell
-cargo add laravel-share --no-default-features
+cargo add laravel-share --features minijinja
 ```
 
 ## Links for an Inertia page
@@ -69,7 +69,7 @@ export default function Show({ share }: { share: ShareLink[] }) {
 }
 ```
 
-`Share::current_page` uses the request's full URL, query string included. Behind a load balancer, [trust it as a proxy](https://laravel.com/rust/docs/middleware#trusting-proxies) so the URL has the scheme and host your visitors use.
+`Share::current_page` uses the request's full URL, query string included, built from the request's `Host` header. Behind a load balancer, [trust it as a proxy](https://laravel.com/rust/docs/middleware#trusting-proxies) so the URL has the scheme and host your visitors use, and only accept your own hosts, so a forged `Host` can't put another domain in the links. Don't share a page whose query string holds a token or signature: it ends up in the shared link. Use `Share::page` with a clean URL instead.
 
 Add networks one by one, or several at once with `.networks(..)`, for example the configured defaults:
 
