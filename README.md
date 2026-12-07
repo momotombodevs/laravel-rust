@@ -8,6 +8,7 @@ Packages for [Laravel Rust](https://laravel.com/rust). Each crate lives in [`cra
 | Crate | What it does |
 | --- | --- |
 | [`laravel-pdf-merger`](crates/pdf-merger) | Merge PDF files: whole documents or selected pages, from paths, bytes or storage disks, saved to a file or a disk, downloaded, or shown in the browser. A port of `webklex/laravel-pdfmerger` |
+| [`laravel-share`](crates/share) | Share links for WhatsApp, Telegram, Facebook, X, LinkedIn, Reddit and email, as data for Inertia or HTML for views. A port of `jorenvanhocht/laravel-share` |
 
 ## Compatibility
 
