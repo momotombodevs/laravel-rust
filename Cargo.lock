@@ -2162,6 +2162,7 @@ dependencies = [
  "sqlx-core",
  "tempfile",
  "thiserror",
+ "time",
  "tokio",
  "tracing",
  "ulid",
@@ -2538,6 +2539,14 @@ dependencies = [
  "serde_json",
  "thiserror",
  "url",
+]
+
+[[package]]
+name = "laravel-translatable-tables"
+version = "0.1.0"
+dependencies = [
+ "laravel-rust",
+ "thiserror",
 ]
 
 [[package]]

@@ -13,6 +13,7 @@ Packages for [Laravel Rust](https://laravel.com/rust). Each crate lives in [`cra
 | [`laravel-page-speed`](crates/page-speed) | Middleware that shrinks HTML responses: collapse whitespace, remove comments, elide attributes and quotes, trim URLs, prefetch DNS and defer JavaScript. A port of `renatomarinho/laravel-page-speed` |
 | [`laravel-sentry`](crates/sentry) | Report errors to Sentry with request, user, context and job data, optional performance tracing, and a `sentry:test` command. A port of `sentry/sentry-laravel` |
 | [`laravel-clockwork`](crates/clockwork) | Records each request's timing, database queries and logs, and shows them in the Clockwork browser extension. A port of `itsgoingd/clockwork` |
+| [`laravel-translatable-tables`](crates/translatable-tables) | Model translations stored in a translations table per model, one row per locale. A port of `astrotomic/laravel-translatable` |
 
 ## Compatibility
 

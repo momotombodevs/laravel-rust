@@ -1,0 +1,520 @@
+//! Integration tests: translatable models in a Laravel Rust application on in-memory SQLite.
+
+use std::sync::{Arc, Mutex};
+
+use laravel::db::{self, Builder, Direction};
+use laravel::foundation::ApplicationBuilder;
+use laravel::http::{Next, Request, Response, middleware};
+use laravel::model::{HasMany, Relation, create, model};
+use laravel::prelude::*;
+use laravel::testing::prelude::*;
+use laravel::time::Timestamp;
+use laravel_translatable_tables::{
+    Locale, Locales, Translatable, TranslatableError, TranslatableTablesConfig,
+    TranslatableTablesServiceProvider, TranslationQueries, Translations,
+};
+
+laravel::db::migrations!(fn migrations = "tests/migrations");
+
+#[model]
+struct Post {
+    id: i64,
+    slug: String,
+    #[has_many]
+    translations: HasMany<PostTranslation>,
+}
+
+#[model]
+struct PostTranslation {
+    id: i64,
+    post_id: i64,
+    locale: String,
+    title: String,
+    body: Option<String>,
+    secret: Option<String>,
+    created_at: Timestamp,
+    updated_at: Timestamp,
+}
+
+impl Translatable for Post {
+    type Translation = PostTranslation;
+
+    const TRANSLATED_ATTRIBUTES: &'static [&'static str] = &["title", "body"];
+
+    fn translations_relation()
+    -> impl Relation<Self, Related = PostTranslation> + Fn(&Self) -> Builder<PostTranslation> {
+        Post::translations
+    }
+
+    fn loaded_translations(&self) -> &HasMany<PostTranslation> {
+        &self.translations
+    }
+}
+
+fn configure() -> ApplicationBuilder {
+    Application::configure()
+        .for_testing(env!("CARGO_MANIFEST_DIR"))
+        .with_envs([
+            ("DB_CONNECTION", "sqlite"),
+            ("DATABASE_URL", "sqlite::memory:"),
+            ("TRANSLATABLE_TABLES_LOCALES", "en,es,fr"),
+            ("TRANSLATABLE_TABLES_LOCALE", "en"),
+            ("TRANSLATABLE_TABLES_FALLBACK_LOCALE", "en"),
+        ])
+        .with_migrations(migrations())
+        .refresh_database()
+        .with_providers(|providers| {
+            providers.add(TranslatableTablesServiceProvider);
+        })
+        .with_routing(|routing, _| {
+            routing.web(|route| {
+                route.get("/{locale}/posts", titles_in_locale);
+                route
+                    .get("/current-locale", current_locale)
+                    .middleware(set_locale);
+            });
+        })
+}
+
+fn create() -> Application {
+    configure().create()
+}
+
+fn with_fallback() -> Application {
+    configure()
+        .with_env("TRANSLATABLE_TABLES_USE_FALLBACK", "true")
+        .create()
+}
+
+fn on_postgres() -> Application {
+    Application::configure()
+        .for_testing(env!("CARGO_MANIFEST_DIR"))
+        .with_envs([
+            ("DB_CONNECTION", "pgsql"),
+            ("DATABASE_URL", "postgres://127.0.0.1:1/never_connected"),
+            ("TRANSLATABLE_TABLES_LOCALES", "en,es"),
+        ])
+        .with_providers(|providers| {
+            providers.add(TranslatableTablesServiceProvider);
+        })
+        .create()
+}
+
+#[middleware]
+async fn set_locale(request: Request, next: Next) -> laravel::Result<Response> {
+    if let Some(locale) = request.header("x-locale") {
+        Locale::parse(locale)?.set_current()?;
+    }
+    Ok(next.run(request).await)
+}
+
+async fn current_locale() -> laravel::Result<String> {
+    Ok(Locale::current()?.to_string())
+}
+
+async fn titles_in_locale(Params(locale): Params<String>) -> laravel::Result<String> {
+    Locale::parse(&locale)?.set_current()?;
+    let current = Locale::current()?;
+
+    let posts = Post::query()
+        .order_by_translation("title", Direction::Asc)?
+        .with(Post::with_translations()?)
+        .get()
+        .await?;
+
+    let mut titles = Vec::with_capacity(posts.len());
+    for post in &posts {
+        let translation = post.translation(&current).await?;
+        titles.push(translation.map_or_else(|| "-".to_owned(), |translation| translation.title));
+    }
+    Ok(titles.join(","))
+}
+
+fn locale(text: &str) -> Locale {
+    Locale::parse(text).unwrap()
+}
+
+async fn post(slug: &str, titles: &[(&str, &str)]) -> Post {
+    let post = create!(Post { slug }).await.unwrap();
+    let translations = titles
+        .iter()
+        .fold(Translations::new(), |translations, (text, title)| {
+            translations.set(&locale(text), "title", *title)
+        });
+    post.save_translations(translations).await.unwrap();
+    post
+}
+
+async fn translation_count() -> i64 {
+    db::query!("SELECT COUNT(*) FROM post_translations")
+        .scalar::<i64>()
+        .await
+        .unwrap()
+        .unwrap()
+}
+
+#[laravel::test(app = create)]
+async fn saves_spanish_and_english_and_reads_each_back() {
+    let post = post("hello", &[("es", "Hola"), ("en", "Hello")]).await;
+
+    let spanish = post.translate(&locale("es")).await.unwrap().unwrap();
+    let english = post.translate(&locale("en")).await.unwrap().unwrap();
+
+    assert_eq!(spanish.title, "Hola");
+    assert_eq!(spanish.locale, "es");
+    assert_eq!(english.title, "Hello");
+    assert!(post.has_translation(&locale("es")).await.unwrap());
+    assert!(!post.has_translation(&locale("fr")).await.unwrap());
+}
+
+#[laravel::test(app = create)]
+async fn saving_again_updates_the_same_rows_and_keeps_unset_attributes() {
+    let post = post("hello", &[("es", "Hola")]).await;
+    let first = post.translate(&locale("es")).await.unwrap().unwrap();
+    post.save_translations(Translations::new().set(&locale("es"), "body", "Cuerpo"))
+        .await
+        .unwrap();
+    post.save_translations(
+        Translations::new()
+            .set(&locale("es"), "title", "Hola de nuevo")
+            .set(&locale("es"), "body", "Cuerpo"),
+    )
+    .await
+    .unwrap();
+
+    let spanish = post.translate(&locale("es")).await.unwrap().unwrap();
+    assert_eq!(spanish.title, "Hola de nuevo");
+    assert_eq!(spanish.body.as_deref(), Some("Cuerpo"));
+    assert_eq!(spanish.id, first.id);
+    assert_eq!(spanish.created_at, first.created_at);
+    assert!(spanish.updated_at >= first.updated_at);
+    assert_eq!(translation_count().await, 1);
+}
+
+#[laravel::test(app = create)]
+async fn saving_is_all_or_nothing() {
+    let post = post("hello", &[("es", "Hola")]).await;
+
+    let error = post
+        .save_translations(
+            Translations::new()
+                .set(&locale("en"), "title", "Hello")
+                .set(&locale("es"), "secret", "leaked"),
+        )
+        .await
+        .unwrap_err();
+
+    assert!(
+        error
+            .to_string()
+            .contains("\"secret\" is not a translated attribute of `Post`")
+    );
+    assert_eq!(translation_count().await, 1);
+    assert!(post.translate(&locale("en")).await.unwrap().is_none());
+}
+
+#[laravel::test(app = create)]
+async fn a_failed_row_rolls_back_the_rows_before_it() {
+    let post = post("hello", &[]).await;
+
+    let error = post
+        .save_translations(
+            Translations::new()
+                .set(&locale("en"), "title", "Hello")
+                .set(&locale("es"), "body", "Cuerpo sin título"),
+        )
+        .await;
+
+    assert!(
+        error.is_err(),
+        "a row without its required title should fail"
+    );
+    assert_eq!(translation_count().await, 0);
+}
+
+#[laravel::test(app = with_fallback)]
+async fn a_missing_locale_falls_back_when_the_fallback_is_on() {
+    let post = post("hello", &[("en", "Hello")]).await;
+
+    let french = post.translation(&locale("fr")).await.unwrap().unwrap();
+
+    assert_eq!(french.locale, "en");
+    assert_eq!(french.title, "Hello");
+    assert!(post.translate(&locale("fr")).await.unwrap().is_none());
+}
+
+#[laravel::test(app = create)]
+async fn a_missing_locale_is_none_when_the_fallback_is_off() {
+    let post = post("hello", &[("en", "Hello")]).await;
+
+    assert!(post.translation(&locale("fr")).await.unwrap().is_none());
+    let default = post
+        .translate_or_default(&locale("fr"))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(default.locale, "en");
+}
+
+#[laravel::test(app = create)]
+async fn where_translation_finds_the_model() {
+    let hello = post("hello", &[("es", "Hola"), ("en", "Hello")]).await;
+    post("bye", &[("es", "Adiós")]).await;
+
+    let found = Post::query()
+        .where_translation("title", "Hola")
+        .unwrap()
+        .get()
+        .await
+        .unwrap();
+    let in_english = Post::query()
+        .where_translation_in(&locale("en"), "title", "Hola")
+        .unwrap()
+        .get()
+        .await
+        .unwrap();
+    let injected = Post::query()
+        .where_translation("title", "' OR 1=1 --")
+        .unwrap()
+        .get()
+        .await
+        .unwrap();
+
+    assert_eq!(
+        found.iter().map(|post| post.id).collect::<Vec<_>>(),
+        [hello.id]
+    );
+    assert!(in_english.is_empty());
+    assert!(injected.is_empty());
+}
+
+#[laravel::test(app = create)]
+async fn where_translation_binds_the_value_and_refuses_other_columns() {
+    let sql = Post::query()
+        .where_translation("title", "' OR 1=1 --")
+        .unwrap()
+        .to_sql()
+        .unwrap();
+    assert!(!sql.text().contains("OR 1=1"), "{}", sql.text());
+
+    for attribute in [
+        "secret",
+        "locale",
+        "post_id",
+        "id",
+        "title = title OR 1=1 --",
+        "title\"",
+    ] {
+        let refused = Post::query().where_translation(attribute, "x");
+        assert!(
+            matches!(refused, Err(TranslatableError::UnknownAttribute { .. })),
+            "{attribute:?} should be refused"
+        );
+        let refused = Post::query().order_by_translation(attribute, Direction::Asc);
+        assert!(
+            matches!(refused, Err(TranslatableError::UnknownAttribute { .. })),
+            "{attribute:?} should be refused"
+        );
+    }
+}
+
+#[laravel::test(app = create)]
+async fn order_by_translation_orders_by_the_current_locale() {
+    post("one", &[("es", "Bravo"), ("en", "Zulu")]).await;
+    post("two", &[("es", "Alfa"), ("en", "Yankee")]).await;
+    post("three", &[("en", "Alpha")]).await;
+    post("four", &[("es", "Charlie"), ("en", "Xray")]).await;
+
+    locale("es").set_current().unwrap();
+    let ascending = Post::query()
+        .order_by_translation("title", Direction::Asc)
+        .unwrap()
+        .get()
+        .await
+        .unwrap();
+    let descending = Post::query()
+        .order_by_translation("title", Direction::Desc)
+        .unwrap()
+        .get()
+        .await
+        .unwrap();
+
+    let slugs = |posts: &[Post]| {
+        posts
+            .iter()
+            .map(|post| post.slug.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(slugs(&ascending), ["two", "one", "four", "three"]);
+    assert_eq!(slugs(&descending), ["four", "one", "two", "three"]);
+}
+
+#[laravel::test(app = create)]
+async fn deleting_the_model_deletes_its_translations() {
+    let hello = post("hello", &[("es", "Hola"), ("en", "Hello")]).await;
+    post("bye", &[("es", "Adiós")]).await;
+
+    hello.delete().await.unwrap();
+
+    assert_eq!(translation_count().await, 1);
+}
+
+#[laravel::test(app = create)]
+async fn a_list_of_50_models_with_translations_runs_2_queries() {
+    for number in 0..50 {
+        post(
+            &format!("post-{number}"),
+            &[("en", &format!("Post {number}")), ("es", "Entrada")],
+        )
+        .await;
+    }
+    let english = locale("en");
+
+    let queries = Arc::new(Mutex::new(Vec::new()));
+    let recorded = Arc::clone(&queries);
+    db::listen(move |query| recorded.lock().unwrap().push(query.sql.clone()));
+
+    let posts = Post::query()
+        .with(Post::with_translations().unwrap())
+        .get()
+        .await
+        .unwrap();
+    let mut titles = Vec::new();
+    for post in &posts {
+        titles.push(post.translate(&english).await.unwrap().unwrap().title);
+    }
+
+    assert_eq!(titles.len(), 50);
+    assert_eq!(titles.first().map(String::as_str), Some("Post 0"));
+    let queries = queries.lock().unwrap().clone();
+    assert_eq!(queries.len(), 2, "{queries:#?}");
+    assert!(queries[1].contains("post_translations"), "{queries:#?}");
+}
+
+#[laravel::test(app = create)]
+async fn loaded_translations_answer_every_locale_without_a_query() {
+    post("hello", &[("en", "Hello"), ("fr", "Bonjour")]).await;
+    let posts = Post::query()
+        .with(Post::with_translations().unwrap())
+        .get()
+        .await
+        .unwrap();
+    let post = posts.first().unwrap();
+
+    let queries = Arc::new(Mutex::new(0_usize));
+    let recorded = Arc::clone(&queries);
+    db::listen(move |_| *recorded.lock().unwrap() += 1);
+
+    let french = post.translate(&locale("fr")).await.unwrap().unwrap();
+    assert_eq!(french.title, "Bonjour");
+    assert!(post.has_translation(&locale("fr")).await.unwrap());
+    assert!(!post.has_translation(&locale("es")).await.unwrap());
+    assert!(post.translate(&locale("es")).await.unwrap().is_none());
+    assert_eq!(*queries.lock().unwrap(), 0);
+}
+
+#[laravel::test(app = create)]
+async fn without_the_eager_load_each_model_runs_its_own_query() {
+    for number in 0..5 {
+        post(&format!("post-{number}"), &[("en", "Post")]).await;
+    }
+
+    let queries = Arc::new(Mutex::new(0_usize));
+    let recorded = Arc::clone(&queries);
+    db::listen(move |_| *recorded.lock().unwrap() += 1);
+
+    for post in Post::query().get().await.unwrap() {
+        post.translate(&locale("en")).await.unwrap();
+    }
+
+    assert_eq!(*queries.lock().unwrap(), 6);
+}
+
+#[laravel::test(app = create)]
+async fn a_route_lists_posts_in_the_locale_it_names(app: Application) {
+    post("one", &[("es", "Bravo"), ("en", "Zulu")]).await;
+    post("two", &[("es", "Alfa"), ("en", "Yankee")]).await;
+    post("three", &[("en", "Alpha")]).await;
+
+    app.get("/es/posts")
+        .await
+        .assert_ok()
+        .assert_see("Alfa,Bravo,-");
+    app.get("/en/posts")
+        .await
+        .assert_ok()
+        .assert_see("Alpha,Yankee,Zulu");
+    app.get("/de/posts").await.assert_not_found();
+}
+
+#[laravel::test(app = create)]
+async fn a_middleware_sets_the_locale_for_its_request_only(app: Application) {
+    app.get("/current-locale")
+        .header("x-locale", "es")
+        .await
+        .assert_ok()
+        .assert_see("es");
+    app.get("/current-locale")
+        .await
+        .assert_ok()
+        .assert_see("en");
+    app.get("/current-locale")
+        .header("x-locale", "' OR 1=1")
+        .await
+        .assert_not_found();
+}
+
+#[laravel::test(app = create)]
+async fn the_current_locale_is_the_configured_one_until_a_request_sets_another() {
+    assert_eq!(Locale::current().unwrap().as_str(), "en");
+
+    locale("fr").set_current().unwrap();
+
+    assert_eq!(Locale::current().unwrap().as_str(), "fr");
+    let locales = Locales::configured().unwrap();
+    assert_eq!(locales.all().len(), 3);
+    assert_eq!(locales.fallback().map(Locale::as_str), Some("en"));
+    assert!(matches!(
+        Locale::parse("de"),
+        Err(TranslatableError::UnsupportedLocale(_))
+    ));
+}
+
+#[laravel::test(app = create)]
+async fn the_provider_loads_the_settings(app: Application) {
+    let config = app.config();
+    let section = config.section::<TranslatableTablesConfig>();
+
+    assert_eq!(section.locales, ["en", "es", "fr"]);
+    assert_eq!(section.fallback_locale.as_deref(), Some("en"));
+    assert!(!section.use_fallback);
+}
+
+#[laravel::test]
+async fn inconsistent_settings_stop_the_application_from_booting() {
+    let error = configure()
+        .with_env("TRANSLATABLE_TABLES_LOCALE", "de")
+        .create()
+        .boot()
+        .await
+        .expect_err("booting should fail")
+        .to_string();
+
+    assert!(error.contains("TRANSLATABLE_TABLES_LOCALE"), "{error}");
+}
+
+#[laravel::test(app = on_postgres)]
+async fn translated_queries_compile_to_bound_sql_on_postgres() {
+    let sql = Post::query()
+        .where_translation("title", "Hola")
+        .unwrap()
+        .order_by_translation("title", Direction::Desc)
+        .unwrap()
+        .to_sql()
+        .unwrap();
+
+    assert!(sql.text().contains("exists"), "{}", sql.text());
+    assert!(sql.text().contains("$3"), "{}", sql.text());
+    assert!(!sql.text().contains("Hola"), "{}", sql.text());
+    assert!(!sql.text().contains("'en'"), "{}", sql.text());
+}

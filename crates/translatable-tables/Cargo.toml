@@ -1,0 +1,26 @@
+[package]
+name = "laravel-translatable-tables"
+version = "0.1.0"
+description = "Model translations for Laravel Rust, stored in a translations table per model with one row per locale: translate with fallback, filter and order by translated columns, and eager-load the translations of a list. Rust port of astrotomic/laravel-translatable. Community package, not affiliated with Laravel."
+readme = "README.md"
+keywords = ["laravel", "laravel-rust", "translation", "i18n", "localization"]
+categories = ["web-programming", "database", "internationalization"]
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+include = ["/src/", "/tests/", "/README.md", "/LICENSE.md", "/CHANGELOG.md"]
+
+[package.metadata.release]
+verify = false
+
+[dependencies]
+laravel-rust = { workspace = true, features = ["database"] }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+laravel-rust = { workspace = true, features = ["database-sqlite", "database-postgres"] }
+
+[lints]
+workspace = true
