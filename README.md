@@ -10,6 +10,7 @@ Packages for [Laravel Rust](https://laravel.com/rust). Each crate lives in [`cra
 | [`laravel-pdf-merger`](crates/pdf-merger) | Merge PDF files: whole documents or selected pages, from paths, bytes or storage disks, saved to a file or a disk, downloaded, or shown in the browser. A port of `webklex/laravel-pdfmerger` |
 | [`laravel-share`](crates/share) | Share links for WhatsApp, Telegram, Facebook, X, LinkedIn, Reddit and email, as data for Inertia or HTML for views. A port of `jorenvanhocht/laravel-share` |
 | [`laravel-authentication-log`](crates/authentication-log) | Log sign-ins, failed sign-ins and sign-outs with IP address, browser and time, email users about new devices, and purge old entries. A port of `rappasoft/laravel-authentication-log` |
+| [`laravel-page-speed`](crates/page-speed) | Middleware that shrinks HTML responses: collapse whitespace, remove comments, elide attributes and quotes, trim URLs, prefetch DNS and defer JavaScript. A port of `renatomarinho/laravel-page-speed` |
 
 ## Compatibility
 

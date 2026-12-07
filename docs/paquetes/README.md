@@ -12,7 +12,7 @@ Estado al 7 de diciembre de 2026, revisado en crates.io. Los dos primeros son lo
 | [laravel-clockwork](laravel-clockwork.md) | `itsgoingd/clockwork` | 34 M | 1 semana | Libre |
 | [laravel-translatable-tables](laravel-translatable-tables.md) | `astrotomic/laravel-translatable` | 9.7 M | 4–5 días | Libre (el de Spatie, con JSON, ya existe) |
 | [laravel-authentication-log](hechos/laravel-authentication-log.md) | `rappasoft/laravel-authentication-log` | 2.8 M | 2–3 días | Hecho: [`crates/authentication-log/`](../../crates/authentication-log) 0.1.0 |
-| [laravel-page-speed](laravel-page-speed.md) | `renatomarinho/laravel-page-speed` | 1.8 M | 1–2 días | Libre |
+| [laravel-page-speed](hechos/laravel-page-speed.md) | `renatomarinho/laravel-page-speed` | 1.8 M | 1–2 días | Hecho: [`crates/page-speed/`](../../crates/page-speed) 0.1.0 |
 
 Antes de empezar cualquiera, confirma que el nombre sigue libre: `https://crates.io/api/v1/crates/<nombre>` debe responder 404. En el ecosistema salen unos 30 crates al día.
 
