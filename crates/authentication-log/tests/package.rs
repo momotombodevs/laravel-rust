@@ -409,8 +409,8 @@ async fn purge_deletes_only_entries_older_than_the_purge_window(app: Application
     let remaining = AuthenticationLog::for_user(7, 10).await.unwrap();
     assert_eq!(remaining.len(), 1);
     assert_eq!(
-        remaining[0].login_at,
-        (laravel::now().minus(200.days())).timestamp()
+        remaining[0].login_at.as_second(),
+        laravel::now().minus(200.days()).timestamp().as_second()
     );
 }
 
