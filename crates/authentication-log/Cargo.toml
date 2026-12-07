@@ -1,0 +1,35 @@
+[package]
+name = "laravel-authentication-log"
+version = "0.1.0"
+description = "Log logins, failed logins and logouts for Laravel Rust, notify users of sign-ins from new devices, and purge old entries. Rust port of rappasoft/laravel-authentication-log. Community package, not affiliated with Laravel."
+readme = "README.md"
+keywords = ["laravel", "laravel-rust", "authentication", "login", "audit"]
+categories = ["web-programming", "authentication"]
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+include = [
+    "/src/",
+    "/database/migrations/",
+    "/build.rs",
+    "/tests/",
+    "/README.md",
+    "/LICENSE.md",
+    "/CHANGELOG.md",
+]
+
+[package.metadata.release]
+verify = false
+
+[dependencies]
+laravel-rust = { workspace = true, features = ["database"] }
+serde = { version = "1", default-features = false, features = ["derive", "std"] }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+laravel-rust = { workspace = true, features = ["database-sqlite"] }
+
+[lints]
+workspace = true
