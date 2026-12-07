@@ -13,7 +13,6 @@ Estado al 7 de diciembre de 2026, revisado en crates.io. Los dos primeros son lo
 | [laravel-translatable-tables](laravel-translatable-tables.md) | `astrotomic/laravel-translatable` | 9.7 M | 4–5 días | Libre (el de Spatie, con JSON, ya existe) |
 | [laravel-authentication-log](laravel-authentication-log.md) | `rappasoft/laravel-authentication-log` | 2.8 M | 2–3 días | Libre |
 | [laravel-page-speed](laravel-page-speed.md) | `renatomarinho/laravel-page-speed` | 1.8 M | 1–2 días | Libre |
-| [laravel-oracle](laravel-oracle.md) | `yajra/laravel-oci8` | 3.7 M | — | Libre, pero no se puede como paquete hoy: lee el archivo |
 
 Antes de empezar cualquiera, confirma que el nombre sigue libre: `https://crates.io/api/v1/crates/<nombre>` debe responder 404. En el ecosistema salen unos 30 crates al día.
 
