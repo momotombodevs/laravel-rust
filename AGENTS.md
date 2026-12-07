@@ -22,6 +22,7 @@ The layout below is `crates/pdf-merger/`; other crates follow the same shape.
 ## Rules
 
 - Keep `laravel-rust` at `default-features = false` in `[dependencies]` and enable only the features the package's own code uses. Cargo unifies features across an application's dependency graph, so every feature here is forced on every application that installs the package. Features only tests need go in `[dev-dependencies]`.
+- A package that uses the database enables `database` and never a driver (`database-postgres`, `database-mysql`, `database-sqlite`): the application picks its driver. Laravel Rust 0.2's `database` feature doesn't compile without one, so such a crate sets `verify = false` under `[package.metadata.release]`, enables `database-sqlite` only in `[dev-dependencies]`, and is checked with `cargo publish -p <crate> --dry-run --features laravel-rust/database-sqlite`. `crates/authentication-log/` is the example.
 - Make anything an application may name `pub`, and re-export it from `src/lib.rs`.
 - Prefix everything a package puts in an application's shared namespaces with its short name, as `crates/pdf-merger/` does with `pdf-merger`: environment variables (`PDF_MERGER_`), URLs (`/pdf-merger/...`), command names (`pdf-merger:...`), table names (`pdf_merger_...`), and view and asset namespaces. An application can install many packages, and these names collide across them.
 - An application's own configuration, routes, middleware, and commands run after every provider and override the package's. Design package defaults to be overridden, not enforced.
