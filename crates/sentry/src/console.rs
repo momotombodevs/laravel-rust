@@ -15,7 +15,7 @@ pub async fn send_test_event(console: &mut Console) -> laravel::Result<u8> {
 
     let id = sentry.capture_message(TEST_MESSAGE, Level::Info);
     if id.is_nil() {
-        console.error("Sentry dropped the test event. Check that SENTRY_SAMPLE_RATE is above 0.");
+        console.error("Sentry dropped the test event. Check that SENTRY_SAMPLE_RATE is above 0 and that no `before_send` set with `with_options` drops it.");
         return Ok(1);
     }
 

@@ -13,6 +13,7 @@ use sentry::{
 
 use crate::config::Settings;
 use crate::event::{self, JOB_KEY, JobDetails, USER_EMAIL_KEY};
+use crate::provider::ConfigureOptions;
 
 pub(crate) const FLUSH_TIMEOUT: Duration = Duration::from_secs(2);
 
@@ -54,7 +55,7 @@ struct Inner {
 
 impl Drop for Inner {
     fn drop(&mut self) {
-        self.client.close(Some(FLUSH_TIMEOUT));
+        self.client.close(None);
     }
 }
 
@@ -69,7 +70,11 @@ impl fmt::Debug for Sentry {
 }
 
 impl Sentry {
-    pub(crate) fn new(settings: Settings, transport: Option<Arc<dyn TransportFactory>>) -> Self {
+    pub(crate) fn new(
+        mut settings: Settings,
+        transport: Option<Arc<dyn TransportFactory>>,
+        configure: Option<&ConfigureOptions>,
+    ) -> Self {
         let mut options = ClientOptions::new();
         options.dsn = Some(settings.dsn.clone());
         options.environment = Some(Cow::Owned(settings.environment.clone()));
@@ -83,6 +88,14 @@ impl Sentry {
         options.send_default_pii = settings.send_default_pii;
         options.shutdown_timeout = FLUSH_TIMEOUT;
         options.transport = transport;
+        if let Some(configure) = configure {
+            options = configure(options);
+        }
+        settings.send_default_pii = options.send_default_pii;
+        settings.tracing = !matches!(
+            options.traces_sampling_strategy,
+            TracesSamplingStrategy::Disabled
+        );
 
         let client = Arc::new(Client::from(sentry::apply_defaults(options)));
         let hub = Arc::new(Hub::new(
