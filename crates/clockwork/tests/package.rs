@@ -1,5 +1,11 @@
 //! Integration tests: Clockwork inside a Laravel Rust application, as the browser extension sees it.
 
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "fixtures and helpers fail the test on bad input"
+)]
+
 use std::sync::OnceLock;
 use std::time::Duration;
 
@@ -177,14 +183,7 @@ async fn with_debug_off_nothing_is_recorded_and_the_routes_are_missing(app: Appl
 
 #[laravel::test(app = clockwork_off)]
 async fn clockwork_enable_false_wins_over_debug_mode(app: Application) {
-    let disk = local_disk();
-
-    app.get("/users")
-        .await
-        .assert_ok()
-        .assert_header_missing("x-clockwork-id");
-    app.get("/__clockwork/latest").await.assert_not_found();
-    assert_eq!(stored_files(&disk).await, Vec::<String>::new());
+    assert_nothing_is_recorded(&app).await;
 }
 
 #[laravel::test(app = clockwork_forced_on)]

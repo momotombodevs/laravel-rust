@@ -17,8 +17,6 @@ pub(crate) fn sign_manifest(
     manifest: &[u8],
     credentials: &AppleCredentials,
 ) -> Result<Vec<u8>, MobilePassError> {
-    let failed = |error: &dyn std::fmt::Display| MobilePassError::Signing(error.to_string());
-
     let detached = EncapsulatedContentInfo {
         econtent_type: rfc5911::ID_DATA,
         econtent: None,
@@ -38,24 +36,24 @@ pub(crate) fn sign_manifest(
     });
 
     let mut signer_info = SignerInfoBuilder::new(signer, sha256.clone(), &detached, Some(&digest))
-        .map_err(|error| failed(&error))?;
+        .map_err(MobilePassError::signing)?;
     signer_info
-        .add_signed_attribute(create_signing_time_attribute().map_err(|error| failed(&error))?)
-        .map_err(|error| failed(&error))?;
+        .add_signed_attribute(create_signing_time_attribute().map_err(MobilePassError::signing)?)
+        .map_err(MobilePassError::signing)?;
 
     SignedDataBuilder::new(&detached)
         .add_digest_algorithm(sha256)
-        .map_err(|error| failed(&error))?
+        .map_err(MobilePassError::signing)?
         .add_certificate(CertificateChoices::Certificate(credentials.wwdr.clone()))
-        .map_err(|error| failed(&error))?
+        .map_err(MobilePassError::signing)?
         .add_certificate(CertificateChoices::Certificate(
             credentials.certificate.clone(),
         ))
-        .map_err(|error| failed(&error))?
+        .map_err(MobilePassError::signing)?
         .add_signer_info::<SigningKey<Sha256>, Signature>(signer_info, &credentials.signing_key)
-        .map_err(|error| failed(&error))?
+        .map_err(MobilePassError::signing)?
         .build()
-        .map_err(|error| failed(&error))?
+        .map_err(MobilePassError::signing)?
         .to_der()
-        .map_err(|error| failed(&error))
+        .map_err(MobilePassError::signing)
 }

@@ -188,6 +188,10 @@ impl Sentry {
 /// ```
 ///
 /// Outside the application, such as in a task spawned with `tokio::spawn`, it does nothing.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "public API that takes IDs of any type by value"
+)]
 pub fn set_user(id: impl ToString) {
     if Context::current().is_some() {
         context::add("user_id", id.to_string());

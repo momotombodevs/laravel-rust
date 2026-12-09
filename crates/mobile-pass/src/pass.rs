@@ -8,7 +8,7 @@ use laravel::time::ZonedDateTime;
 
 use crate::apple::{
     AppleSettings, AppleWallet, PKPASS_CONTENT_TYPE, PassIdentity, PushResult, WebService,
-    event_ticket_pass,
+    event_ticket_pass, hex,
 };
 use crate::error::MobilePassError;
 use crate::google::GoogleWallet;
@@ -314,17 +314,10 @@ impl MobilePass {
                     .save_ticket(&self.event_id, &self.serial_number, &self.content)
                     .await,
             ),
-            Err(MobilePassError::NotConfigured { .. }) => GoogleUpdate::NotConfigured,
-            Err(error) => GoogleUpdate::Failed(error),
+            Err(error) => google_unavailable(error),
         };
         let apple = notify_apple(&[self.id]).await?;
-        Ok(UpdateReport {
-            passes: 1,
-            apple_notified: apple.notified,
-            apple_failed: apple.failed,
-            apple_unregistered: apple.unregistered,
-            google,
-        })
+        Ok(UpdateReport::new(1, apple, google))
     }
 
     /// Changes the event of every ticket with this event ID, such as its start time or venue,
@@ -371,18 +364,11 @@ impl MobilePass {
                 google_outcome(google.save_class(event_id.as_str(), &pass.content).await)
             }
             (Ok(_), None) => GoogleUpdate::NoTickets,
-            (Err(MobilePassError::NotConfigured { .. }), _) => GoogleUpdate::NotConfigured,
-            (Err(error), _) => GoogleUpdate::Failed(error),
+            (Err(error), _) => google_unavailable(error),
         };
         let ids: Vec<i64> = passes.iter().map(|pass| pass.id).collect();
         let apple = notify_apple(&ids).await?;
-        Ok(UpdateReport {
-            passes: passes.len(),
-            apple_notified: apple.notified,
-            apple_failed: apple.failed,
-            apple_unregistered: apple.unregistered,
-            google,
-        })
+        Ok(UpdateReport::new(passes.len(), apple, google))
     }
 
     pub(crate) fn pkpass(&self, apple: &AppleSettings) -> Result<Vec<u8>, MobilePassError> {
@@ -413,6 +399,25 @@ impl MobilePass {
     }
 }
 
+impl UpdateReport {
+    fn new(passes: usize, apple: AppleNotifications, google: GoogleUpdate) -> Self {
+        Self {
+            passes,
+            apple_notified: apple.notified,
+            apple_failed: apple.failed,
+            apple_unregistered: apple.unregistered,
+            google,
+        }
+    }
+}
+
+fn google_unavailable(error: MobilePassError) -> GoogleUpdate {
+    match error {
+        MobilePassError::NotConfigured { .. } => GoogleUpdate::NotConfigured,
+        error => GoogleUpdate::Failed(error),
+    }
+}
+
 fn google_outcome(result: Result<(), MobilePassError>) -> GoogleUpdate {
     match result {
         Ok(()) => GoogleUpdate::Updated,
@@ -420,7 +425,7 @@ fn google_outcome(result: Result<(), MobilePassError>) -> GoogleUpdate {
     }
 }
 
-#[derive(Default)]
+#[derive(Debug, Default, Clone, Copy)]
 struct AppleNotifications {
     notified: usize,
     failed: usize,
@@ -474,13 +479,10 @@ async fn notify_apple(pass_ids: &[i64]) -> laravel::Result<AppleNotifications> {
 
 fn random_bytes<const N: usize>() -> Result<[u8; N], MobilePassError> {
     let mut bytes = [0; N];
-    getrandom::fill(&mut bytes).map_err(|error| MobilePassError::Signing(error.to_string()))?;
+    getrandom::fill(&mut bytes).map_err(MobilePassError::signing)?;
     Ok(bytes)
 }
 
 fn random_hex<const N: usize>() -> Result<String, MobilePassError> {
-    Ok(random_bytes::<N>()?
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect())
+    Ok(hex(&random_bytes::<N>()?))
 }

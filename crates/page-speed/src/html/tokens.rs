@@ -3,6 +3,8 @@ use std::ops::Range;
 use html5gum::emitters::callback::{CallbackEmitter, CallbackEvent};
 use html5gum::{Span, State, Tokenizer};
 
+use super::elements::is_foreign;
+
 /// Text has no token of its own: html5gum reports wrong positions for text after a state switch,
 /// so text is whatever lies between two pieces of markup.
 #[derive(Debug)]
@@ -94,6 +96,10 @@ enum Event {
     },
 }
 
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "html5gum's callback signature"
+)]
 fn event(event: CallbackEvent<'_>, span: Span<usize>) -> Option<Event> {
     let range = span.start..span.end;
     Some(match event {
@@ -188,8 +194,7 @@ pub(super) fn tokenize(html: &[u8]) -> Option<Vec<Markup>> {
                     continue;
                 };
                 tag.self_closing = self_closing;
-                let is_foreign = matches!(tag.name.as_slice(), b"svg" | b"math");
-                if is_foreign && !self_closing {
+                if is_foreign(&tag.name) && !self_closing {
                     foreign_depth += 1;
                 } else if foreign_depth == 0
                     && let Some(state) = text_state(&tag.name)
@@ -202,7 +207,7 @@ pub(super) fn tokenize(html: &[u8]) -> Option<Vec<Markup>> {
                 });
             }
             Event::EndTag { name, span } => {
-                if matches!(name.as_slice(), b"svg" | b"math") {
+                if is_foreign(&name) {
                     foreign_depth = foreign_depth.saturating_sub(1);
                 }
                 markup.push(Markup {

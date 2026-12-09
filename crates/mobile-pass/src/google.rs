@@ -9,13 +9,13 @@ use laravel::time::{Timestamp, ToSpan};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::apple::{non_empty, w3c};
+use crate::apple::{missing_settings, non_empty, w3c};
 use crate::config::MobilePassConfig;
 use crate::error::MobilePassError;
 use crate::source::read_credential;
 use crate::ticket::EventTicket;
 
-pub(crate) const SAVE_URL: &str = "https://pay.google.com/gp/v/save/";
+const SAVE_URL: &str = "https://pay.google.com/gp/v/save/";
 const API_URL: &str = "https://walletobjects.googleapis.com/walletobjects/v1";
 const TOKEN_URL: &str = "https://oauth2.googleapis.com/token";
 const SCOPE: &str = "https://www.googleapis.com/auth/wallet_object.issuer";
@@ -90,22 +90,18 @@ impl GoogleWallet {
 
 impl GoogleSettings {
     fn load(config: &MobilePassConfig, app: &App) -> Result<Self, MobilePassError> {
-        let (Some(issuer_id), Some(service_account)) = (
-            non_empty(&config.google_issuer_id),
-            non_empty(&config.google_service_account),
-        ) else {
-            let missing = [
-                ("MOBILE_PASS_GOOGLE_ISSUER_ID", &config.google_issuer_id),
-                (SERVICE_ACCOUNT, &config.google_service_account),
-            ]
-            .into_iter()
-            .filter(|(_, value)| non_empty(value).is_none())
-            .map(|(name, _)| name)
-            .collect::<Vec<_>>()
-            .join(", ");
+        let settings = [
+            (
+                "MOBILE_PASS_GOOGLE_ISSUER_ID",
+                config.google_issuer_id.as_deref(),
+            ),
+            (SERVICE_ACCOUNT, config.google_service_account.as_deref()),
+        ];
+        let [Some(issuer_id), Some(service_account)] = settings.map(|(_, value)| non_empty(value))
+        else {
             return Err(MobilePassError::NotConfigured {
                 wallet: "Google Wallet",
-                missing,
+                missing: missing_settings(&settings),
             });
         };
         if !issuer_id.bytes().all(|byte| byte.is_ascii_digit()) {
@@ -142,7 +138,7 @@ impl GoogleSettings {
 
         Ok(Self {
             issuer_id: issuer_id.to_owned(),
-            issuer_name: non_empty(&config.organization_name)
+            issuer_name: non_empty(config.organization_name.as_deref())
                 .unwrap_or(&app.name)
                 .to_owned(),
             origins,
@@ -158,11 +154,11 @@ impl GoogleSettings {
         })
     }
 
-    pub(crate) fn class_id(&self, event_id: &str) -> String {
+    fn class_id(&self, event_id: &str) -> String {
         format!("{}.{event_id}", self.issuer_id)
     }
 
-    pub(crate) fn object_id(&self, serial_number: &str) -> String {
+    fn object_id(&self, serial_number: &str) -> String {
         format!("{}.{serial_number}", self.issuer_id)
     }
 
@@ -340,7 +336,7 @@ impl GoogleSettings {
             ])
             .send()
             .await
-            .map_err(|error| MobilePassError::Google(error.to_string()))?;
+            .map_err(MobilePassError::google)?;
         if !response.successful() {
             return Err(MobilePassError::Google(format!(
                 "the service account was refused an access token ({})",
@@ -354,7 +350,7 @@ impl GoogleSettings {
         let lifetime = token.expires_in.clamp(0, 3600) - 60;
         let expires_at = now
             .checked_add(lifetime.seconds())
-            .map_err(|error| MobilePassError::Google(error.to_string()))?;
+            .map_err(MobilePassError::google)?;
         *self
             .access_token
             .lock()
@@ -382,7 +378,7 @@ async fn send(
         .json(body)
         .send()
         .await
-        .map_err(|error| MobilePassError::Google(error.to_string()))
+        .map_err(MobilePassError::google)
 }
 
 fn refused(method: &str, resource: &str, response: &Response) -> MobilePassError {

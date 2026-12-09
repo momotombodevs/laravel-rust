@@ -255,19 +255,16 @@ async fn record(
 }
 
 async fn notify<T: Notification<Recipient>>(user_id: i64, notification: T) {
-    let recipient = match laravel::resolve::<AuthenticationLogRecipients>().await {
-        Ok(recipients) => recipients.find(user_id).await,
-        Err(error) => Err(error),
-    };
-
-    let sent = match recipient {
-        Ok(Some(recipient)) => notification::to(&recipient).queue(notification).await,
-        Ok(None) => Ok(()),
-        Err(error) => Err(error),
-    };
-
-    if let Err(error) = sent {
+    if let Err(error) = send(user_id, notification).await {
         laravel::report(error);
+    }
+}
+
+async fn send<T: Notification<Recipient>>(user_id: i64, notification: T) -> laravel::Result<()> {
+    let recipients = laravel::resolve::<AuthenticationLogRecipients>().await?;
+    match recipients.find(user_id).await? {
+        Some(recipient) => notification::to(&recipient).queue(notification).await,
+        None => Ok(()),
     }
 }
 

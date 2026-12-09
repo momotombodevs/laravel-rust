@@ -144,7 +144,6 @@ async fn current_page_shares_the_full_url_of_the_request(app: Application) {
     );
 }
 
-#[cfg(feature = "minijinja")]
 #[laravel::test(app = create)]
 async fn share_links_renders_the_networks_a_view_names(app: Application) {
     app.get("/views/picked")
@@ -157,7 +156,6 @@ async fn share_links_renders_the_networks_a_view_names(app: Application) {
         .assert_dont_see_html("<script>");
 }
 
-#[cfg(feature = "minijinja")]
 #[laravel::test(app = create)]
 async fn share_links_uses_the_default_networks_when_a_view_names_none(app: Application) {
     let response = app.get("/views/defaults").await;
@@ -169,7 +167,6 @@ async fn share_links_uses_the_default_networks_when_a_view_names_none(app: Appli
     );
 }
 
-#[cfg(feature = "minijinja")]
 #[laravel::test]
 async fn the_default_networks_come_from_the_environment() {
     let response = configure()
@@ -205,7 +202,6 @@ async fn the_config_section_holds_the_default_networks(_app: Application) {
     assert_eq!(networks.to_string(), "whatsapp,telegram,facebook,x,email");
 }
 
-#[cfg(feature = "minijinja")]
 #[laravel::test(app = create)]
 async fn an_unknown_network_in_a_view_is_an_error_not_a_panic(app: Application) {
     app.get("/views/unknown-network")
@@ -213,7 +209,6 @@ async fn an_unknown_network_in_a_view_is_an_error_not_a_panic(app: Application) 
         .assert_server_error();
 }
 
-#[cfg(feature = "minijinja")]
 #[laravel::test(app = create)]
 async fn a_javascript_url_never_reaches_a_view(app: Application) {
     app.get("/views/javascript-url")
@@ -222,7 +217,6 @@ async fn a_javascript_url_never_reaches_a_view(app: Application) {
         .assert_dont_see("javascript:");
 }
 
-#[cfg(feature = "minijinja")]
 fn data_networks(html: &str) -> Vec<&str> {
     html.split(r#"data-network=""#)
         .skip(1)

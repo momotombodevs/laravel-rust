@@ -17,8 +17,5 @@ laravel-rust = { workspace = true }
 lopdf = { workspace = true }
 thiserror = { workspace = true }
 
-[dev-dependencies]
-laravel-rust = { workspace = true }
-
 [lints]
 workspace = true

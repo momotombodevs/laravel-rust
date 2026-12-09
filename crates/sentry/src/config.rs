@@ -91,12 +91,7 @@ impl Settings {
 
 impl SentryConfig {
     pub(crate) fn settings(&self, app_env: &str) -> Result<Option<Settings>, SentryError> {
-        let Some(dsn) = self
-            .dsn
-            .as_deref()
-            .map(str::trim)
-            .filter(|dsn| !dsn.is_empty())
-        else {
+        let Some(dsn) = non_blank(self.dsn.as_deref()) else {
             return Ok(None);
         };
         let dsn = dsn

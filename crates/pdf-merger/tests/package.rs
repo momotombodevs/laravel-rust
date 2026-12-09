@@ -1,5 +1,11 @@
 //! Integration tests: merging generated PDFs, and the merger inside a Laravel Rust application.
 
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "fixtures and helpers fail the test on bad input"
+)]
+
 use laravel::foundation::ApplicationBuilder;
 use laravel::http::Download;
 use laravel::storage;
@@ -13,7 +19,7 @@ use lopdf::{Document, Object, Stream, dictionary};
 /// A PDF whose page N reads "{label} pN".
 fn pdf(label: &str, pages: u32) -> Vec<u8> {
     let mut doc = Document::with_version("1.5");
-    let pages_id = doc.new_object_id();
+    let page_tree_id = doc.new_object_id();
     let font_id = doc.add_object(dictionary! {
         "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Courier",
     });
@@ -35,21 +41,21 @@ fn pdf(label: &str, pages: u32) -> Vec<u8> {
         };
         let content_id = doc.add_object(Stream::new(dictionary! {}, content.encode().unwrap()));
         let page_id = doc.add_object(dictionary! {
-            "Type" => "Page", "Parent" => pages_id, "Contents" => content_id,
+            "Type" => "Page", "Parent" => page_tree_id, "Contents" => content_id,
         });
         kids.push(page_id.into());
     }
 
     // MediaBox and Resources are inherited from the page tree, as many generators write them.
     doc.objects.insert(
-        pages_id,
+        page_tree_id,
         Object::Dictionary(dictionary! {
             "Type" => "Pages", "Kids" => kids, "Count" => pages,
             "Resources" => resources_id,
             "MediaBox" => vec![0.into(), 0.into(), 595.into(), 842.into()],
         }),
     );
-    let catalog_id = doc.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages_id });
+    let catalog_id = doc.add_object(dictionary! { "Type" => "Catalog", "Pages" => page_tree_id });
     doc.trailer.set("Root", catalog_id);
 
     let mut bytes = Vec::new();
@@ -60,7 +66,7 @@ fn pdf(label: &str, pages: u32) -> Vec<u8> {
 /// The text of every page of a PDF, in order.
 fn page_texts(bytes: &[u8]) -> Vec<String> {
     let doc = Document::load_mem(bytes).unwrap();
-    let count = doc.get_pages().len() as u32;
+    let count = u32::try_from(doc.get_pages().len()).unwrap();
     (1..=count)
         .map(|page| doc.extract_text(&[page]).unwrap().trim().to_owned())
         .collect()

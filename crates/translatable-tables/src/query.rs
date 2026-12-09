@@ -80,16 +80,25 @@ pub trait TranslationQueries: Sized {
     ) -> Result<Self, TranslatableError>;
 }
 
+fn where_translated<M: Translatable>(
+    query: Builder<M>,
+    locale: Option<&Locale>,
+    attribute: &str,
+    value: impl IntoExpr,
+) -> Result<Builder<M>, TranslatableError> {
+    let matching = translated::<M>(attribute, locale)?;
+    Ok(query.filter(db::exists(
+        matching.rows.filter(matching.attribute.eq(value)),
+    )))
+}
+
 impl<M: Translatable> TranslationQueries for Builder<M> {
     fn where_translation(
         self,
         attribute: &str,
         value: impl IntoExpr,
     ) -> Result<Self, TranslatableError> {
-        let matching = translated::<M>(attribute, None)?;
-        Ok(self.filter(db::exists(
-            matching.rows.filter(matching.attribute.eq(value)),
-        )))
+        where_translated(self, None, attribute, value)
     }
 
     fn where_translation_in(
@@ -98,10 +107,7 @@ impl<M: Translatable> TranslationQueries for Builder<M> {
         attribute: &str,
         value: impl IntoExpr,
     ) -> Result<Self, TranslatableError> {
-        let matching = translated::<M>(attribute, Some(locale))?;
-        Ok(self.filter(db::exists(
-            matching.rows.filter(matching.attribute.eq(value)),
-        )))
+        where_translated(self, Some(locale), attribute, value)
     }
 
     fn order_by_translation(

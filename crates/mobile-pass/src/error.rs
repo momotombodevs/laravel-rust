@@ -47,6 +47,18 @@ pub enum MobilePassError {
 }
 
 impl MobilePassError {
+    pub(crate) fn signing(error: impl std::fmt::Display) -> Self {
+        Self::Signing(error.to_string())
+    }
+
+    pub(crate) fn archive(error: impl std::fmt::Display) -> Self {
+        Self::Archive(error.to_string())
+    }
+
+    pub(crate) fn google(error: impl std::fmt::Display) -> Self {
+        Self::Google(error.to_string())
+    }
+
     pub(crate) fn invalid_ticket(field: &'static str, reason: impl Into<String>) -> Self {
         Self::InvalidTicket {
             field,

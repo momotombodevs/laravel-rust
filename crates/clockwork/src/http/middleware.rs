@@ -10,12 +10,7 @@ use crate::metadata::{CLOCKWORK_VERSION, Recorded, RequestMetadata, truncated};
 use crate::storage::RequestStore;
 
 const REDACTED: &str = "[redacted]";
-const SECRET_HEADERS: [&str; 4] = [
-    "authorization",
-    "proxy-authorization",
-    "cookie",
-    "set-cookie",
-];
+const SECRET_HEADERS: [&str; 2] = ["cookie", "set-cookie"];
 const SECRET_HEADER_WORDS: [&str; 9] = [
     "auth",
     "token",

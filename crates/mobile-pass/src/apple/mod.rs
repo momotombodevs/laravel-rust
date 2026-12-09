@@ -13,14 +13,15 @@ use laravel::container::singleton;
 use laravel::http::client::{Client, reqwest};
 use laravel::time::ToSpan;
 
-pub(crate) use self::credentials::AppleCredentials;
-pub(crate) use self::package::package;
+use self::credentials::AppleCredentials;
+pub(crate) use self::package::hex;
+use self::package::package;
 pub(crate) use self::pass_json::{PassIdentity, WebService, event_ticket_pass, w3c};
 use crate::config::MobilePassConfig;
 use crate::error::MobilePassError;
 use crate::source::{read_credential, read_file};
 
-pub(crate) const PASS_JSON: &str = "pass.json";
+const PASS_JSON: &str = "pass.json";
 pub(crate) const PKPASS_CONTENT_TYPE: &str = "application/vnd.apple.pkpass";
 pub(crate) const WEB_SERVICE_PREFIX: &str = "/mobile-pass";
 const APNS_URL: &str = "https://api.push.apple.com/3/device";
@@ -75,15 +76,31 @@ pub(crate) enum PushResult {
 
 impl AppleSettings {
     fn load(config: &MobilePassConfig, app: &App) -> Result<Self, MobilePassError> {
-        let (Some(team_id), Some(pass_type_id), Some(certificate), Some(wwdr)) = (
-            non_empty(&config.apple_team_id),
-            non_empty(&config.apple_pass_type_id),
-            non_empty(&config.apple_certificate),
-            non_empty(&config.apple_wwdr_certificate),
-        ) else {
+        let settings = [
+            ("MOBILE_PASS_APPLE_TEAM_ID", config.apple_team_id.as_deref()),
+            (
+                "MOBILE_PASS_APPLE_PASS_TYPE_ID",
+                config.apple_pass_type_id.as_deref(),
+            ),
+            (
+                "MOBILE_PASS_APPLE_CERTIFICATE",
+                config.apple_certificate.as_deref(),
+            ),
+            (
+                "MOBILE_PASS_APPLE_WWDR_CERTIFICATE",
+                config.apple_wwdr_certificate.as_deref(),
+            ),
+        ];
+        let [
+            Some(team_id),
+            Some(pass_type_id),
+            Some(certificate),
+            Some(wwdr),
+        ] = settings.map(|(_, value)| non_empty(value))
+        else {
             return Err(MobilePassError::NotConfigured {
                 wallet: "Apple Wallet",
-                missing: missing_apple_settings(config),
+                missing: missing_settings(&settings),
             });
         };
         if !crate::ticket::is_identifier(pass_type_id, 255) {
@@ -99,7 +116,7 @@ impl AppleSettings {
             &read_credential("MOBILE_PASS_APPLE_WWDR_CERTIFICATE", wwdr)?,
         )?;
         let identity =
-            reqwest::Identity::from_pem(credentials.apns_identity_pem()).map_err(|_| {
+            reqwest::Identity::from_pem(&credentials.apns_identity_pem).map_err(|_| {
                 MobilePassError::invalid_credential(
                     "MOBILE_PASS_APPLE_CERTIFICATE",
                     "the certificate can't be used as a TLS client identity",
@@ -114,7 +131,8 @@ impl AppleSettings {
                     .redirect(reqwest::redirect::Policy::none())
             });
 
-        let web_service_base = non_empty(&config.apple_web_service_url).unwrap_or(&app.url);
+        let web_service_base =
+            non_empty(config.apple_web_service_url.as_deref()).unwrap_or(&app.url);
         let web_service_url = web_service_base.starts_with("https://").then(|| {
             format!(
                 "{}{WEB_SERVICE_PREFIX}",
@@ -125,12 +143,12 @@ impl AppleSettings {
         Ok(Self {
             team_id: team_id.to_owned(),
             pass_type_id: pass_type_id.to_owned(),
-            organization_name: non_empty(&config.organization_name)
+            organization_name: non_empty(config.organization_name.as_deref())
                 .unwrap_or(&app.name)
                 .to_owned(),
             web_service_url,
             credentials,
-            images: load_images(non_empty(&config.apple_images))?,
+            images: load_images(non_empty(config.apple_images.as_deref()))?,
             apns,
         })
     }
@@ -142,8 +160,7 @@ impl AppleSettings {
         let mut files = self.images.clone();
         files.insert(
             PASS_JSON.to_owned(),
-            serde_json::to_vec(pass_json)
-                .map_err(|error| MobilePassError::Archive(error.to_string()))?,
+            serde_json::to_vec(pass_json).map_err(MobilePassError::archive)?,
         );
         package(&files, &self.credentials)
     }
@@ -223,26 +240,15 @@ fn load_images(directory: Option<&str>) -> Result<BTreeMap<String, Vec<u8>>, Mob
     Ok(images)
 }
 
-fn missing_apple_settings(config: &MobilePassConfig) -> String {
-    [
-        ("MOBILE_PASS_APPLE_TEAM_ID", &config.apple_team_id),
-        ("MOBILE_PASS_APPLE_PASS_TYPE_ID", &config.apple_pass_type_id),
-        ("MOBILE_PASS_APPLE_CERTIFICATE", &config.apple_certificate),
-        (
-            "MOBILE_PASS_APPLE_WWDR_CERTIFICATE",
-            &config.apple_wwdr_certificate,
-        ),
-    ]
-    .into_iter()
-    .filter(|(_, value)| non_empty(value).is_none())
-    .map(|(name, _)| name)
-    .collect::<Vec<_>>()
-    .join(", ")
+pub(crate) fn missing_settings(settings: &[(&'static str, Option<&str>)]) -> String {
+    settings
+        .iter()
+        .filter(|(_, value)| non_empty(*value).is_none())
+        .map(|(name, _)| *name)
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
-pub(crate) fn non_empty(value: &Option<String>) -> Option<&str> {
-    value
-        .as_deref()
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
+pub(crate) fn non_empty(value: Option<&str>) -> Option<&str> {
+    value.map(str::trim).filter(|value| !value.is_empty())
 }

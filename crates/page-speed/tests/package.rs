@@ -1,5 +1,11 @@
 //! Integration tests: the middleware inside a Laravel Rust application.
 
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "fixtures and helpers fail the test on bad input"
+)]
+
 use laravel::foundation::ApplicationBuilder;
 use laravel::http::{Response, Streamed};
 use laravel::stream;
@@ -239,12 +245,12 @@ async fn the_recommended_combination_keeps_the_dom(app: Application) {
 
 #[laravel::test(app = create)]
 async fn json_responses_are_sent_byte_for_byte(app: Application) {
-    app.get("/json")
-        .await
+    let response = app.get("/json").await;
+    response
         .assert_ok()
         .assert_header("content-type", "application/json");
 
-    assert_eq!(app.get("/json").await.text(), JSON);
+    assert_eq!(response.text(), JSON);
 }
 
 #[laravel::test(app = create)]
@@ -386,9 +392,10 @@ async fn the_middleware_work_with_default_settings_without_the_provider() {
         })
         .create();
 
+    let optimized = app.get("/page").await.text();
     assert_eq!(
-        dom_without_comments_or_spacing(&app.get("/page").await.text()),
+        dom_without_comments_or_spacing(&optimized),
         dom_without_comments_or_spacing(PAGE)
     );
-    assert!(app.get("/page").await.text().len() < PAGE.len());
+    assert!(optimized.len() < PAGE.len());
 }

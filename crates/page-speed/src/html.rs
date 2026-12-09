@@ -12,6 +12,10 @@ use self::tokens::{Attribute, Kind, Markup, StartTag};
 const MAX_PREFETCHED_HOSTS: usize = 10;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "one independent switch per middleware"
+)]
 pub(crate) struct Optimizations {
     pub(crate) collapse_whitespace: bool,
     pub(crate) remove_comments: bool,
@@ -105,7 +109,7 @@ pub(crate) fn optimize(
         rewriter.visit(html.get(cursor..item.span.start)?, item)?;
         cursor = item.span.end;
     }
-    rewriter.finish(html.get(cursor..)?)
+    Some(rewriter.finish(html.get(cursor..)?))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -212,14 +216,14 @@ impl<'a> Rewriter<'a> {
         Some(())
     }
 
-    fn finish(mut self, text: &[u8]) -> Option<Vec<u8>> {
+    fn finish(mut self, text: &[u8]) -> Vec<u8> {
         if self.verbatim.is_some() {
             self.out.extend_from_slice(text);
         } else {
             self.push_text(text);
             self.flush_text(Side::Block);
         }
-        Some(self.out)
+        self.out
     }
 
     fn enter(&mut self, tag: &StartTag) {
@@ -444,13 +448,12 @@ fn hosts_to_prefetch(markup: &[Markup], own_host: &str) -> Vec<String> {
     let declares = |tag: &StartTag| {
         tag.name == b"link" && declares_dns_prefetch(tag.decoded_value(b"rel").unwrap_or_default())
     };
-    let hosts = |tag: &'_ StartTag| {
-        let url_hosts = tag
-            .attributes
+    let hosts = |tag: &StartTag| {
+        tag.attributes
             .iter()
             .filter(|attribute| is_url_attribute(&tag.name, &attribute.name))
-            .filter_map(|attribute| url_host(attribute.decoded_value()));
-        url_hosts.collect::<Vec<_>>()
+            .filter_map(|attribute| url_host(attribute.decoded_value()))
+            .collect::<Vec<_>>()
     };
 
     let mut skipped: HashSet<String> = tags().filter(|tag| declares(tag)).flat_map(hosts).collect();

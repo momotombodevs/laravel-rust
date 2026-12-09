@@ -1,5 +1,12 @@
 //! The package inside a Laravel Rust application: what reaches Sentry, and what doesn't.
 
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::assert_is_empty,
+    reason = "fixtures and helpers fail the test on bad input; is_empty reads clearer than comparing to an empty array"
+)]
+
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;

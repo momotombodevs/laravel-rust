@@ -15,7 +15,7 @@ pub(crate) struct AppleCredentials {
     pub(crate) certificate: Certificate,
     pub(crate) wwdr: Certificate,
     pub(crate) signing_key: SigningKey<Sha256>,
-    apns_identity_pem: Vec<u8>,
+    pub(crate) apns_identity_pem: Vec<u8>,
 }
 
 impl std::fmt::Debug for AppleCredentials {
@@ -59,10 +59,6 @@ impl AppleCredentials {
             signing_key: SigningKey::new(private_key),
             apns_identity_pem,
         })
-    }
-
-    pub(crate) fn apns_identity_pem(&self) -> &[u8] {
-        &self.apns_identity_pem
     }
 }
 

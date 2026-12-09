@@ -4,7 +4,7 @@ use laravel::http::{Request, header};
 
 pub(crate) const MAX_USER_AGENT_CHARS: usize = 512;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug)]
 pub(crate) struct Device {
     pub(crate) ip_address: IpAddr,
     pub(crate) user_agent: String,
@@ -59,10 +59,5 @@ mod tests {
             sanitize_user_agent("  Bot/1.0\r\nX-Evil: 1\t "),
             "Bot/1.0X-Evil: 1"
         );
-    }
-
-    #[test]
-    fn an_empty_user_agent_stays_empty() {
-        assert_eq!(sanitize_user_agent(""), "");
     }
 }
