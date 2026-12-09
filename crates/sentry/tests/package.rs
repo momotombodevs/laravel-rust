@@ -15,10 +15,12 @@ use laravel::foundation::ApplicationBuilder;
 use laravel::prelude::*;
 use laravel::queue::{Queueable, job};
 use laravel::testing::prelude::*;
-use laravel_sentry::sentry::protocol::{Context, EnvelopeItem, Event, SpanStatus, Transaction};
-use laravel_sentry::sentry::test::TestTransport;
-use laravel_sentry::sentry::{Envelope, Transport, TransportFactory};
-use laravel_sentry::{Sentry, SentryServiceProvider};
+use sentry_laravel_rust::sentry::protocol::{
+    Context, EnvelopeItem, Event, SpanStatus, Transaction,
+};
+use sentry_laravel_rust::sentry::test::TestTransport;
+use sentry_laravel_rust::sentry::{Envelope, Transport, TransportFactory};
+use sentry_laravel_rust::{Sentry, SentryServiceProvider};
 
 laravel::db::migrations!(fn migrations = "tests/app/database/migrations");
 
@@ -54,8 +56,8 @@ async fn reports() -> &'static str {
 }
 
 async fn as_user() -> laravel::Result<&'static str> {
-    laravel_sentry::set_user(7);
-    laravel_sentry::set_user_email("sara@example.com");
+    sentry_laravel_rust::set_user(7);
+    sentry_laravel_rust::set_user_email("sara@example.com");
     laravel::context::add("tenant", "acme");
 
     Err(PaymentFailed(Declined).into())
@@ -410,7 +412,7 @@ async fn sentry_test_sends_one_event() {
     let event = only(transport.fetch_and_clear_events());
     assert_eq!(
         event.message.as_deref(),
-        Some("This is a test event sent from laravel-sentry.")
+        Some("This is a test event sent from sentry-laravel-rust.")
     );
 }
 

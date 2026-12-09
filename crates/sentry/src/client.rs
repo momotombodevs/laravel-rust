@@ -33,8 +33,8 @@ impl Handle {
 ///
 /// ```no_run
 /// use laravel::prelude::*;
-/// use laravel_sentry::Sentry;
-/// use laravel_sentry::sentry::Level;
+/// use sentry_laravel_rust::Sentry;
+/// use sentry_laravel_rust::sentry::Level;
 ///
 /// pub async fn checkout(sentry: Inject<Sentry>) -> &'static str {
 ///     sentry.capture_message("The legacy checkout was used", Level::Warning);
@@ -180,7 +180,7 @@ impl Sentry {
 /// #[middleware]
 /// pub async fn identify_user(request: Request, next: Next) -> Response {
 ///     if let Some(id) = request.header("x-user-id") {
-///         laravel_sentry::set_user(id);
+///         sentry_laravel_rust::set_user(id);
 ///     }
 ///
 ///     next.run(request).await

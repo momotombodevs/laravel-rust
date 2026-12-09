@@ -10,7 +10,7 @@ use laravel::foundation::ApplicationBuilder;
 use laravel::http::Download;
 use laravel::storage;
 use laravel::testing::prelude::*;
-use laravel_pdf_merger::{
+use laravel_pdfmerger::{
     Pages, PdfMergeError, PdfMerger, PdfMergerConfig, PdfMergerServiceProvider,
 };
 use lopdf::content::{Content, Operation};

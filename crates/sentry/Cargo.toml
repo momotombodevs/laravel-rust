@@ -1,5 +1,5 @@
 [package]
-name = "laravel-sentry"
+name = "sentry-laravel-rust"
 version = "0.1.0"
 description = "Report Laravel Rust errors to Sentry with request, user, context and job data, optional performance tracing, and a sentry:test command. Rust port of sentry/sentry-laravel. Community package, not affiliated with Laravel."
 readme = "README.md"
