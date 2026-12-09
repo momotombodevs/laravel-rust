@@ -45,16 +45,21 @@ jobs:
         run: |
           unpublished=""
 
-          while read -r name version; do
-            if curl --silent --fail --user-agent "momotombo-laravel-rust-release" \
-              "https://crates.io/api/v1/crates/$name/$version" > /dev/null; then
+          while read -r name version repository; do
+            if response=$(curl --silent --fail --user-agent "momotombo-laravel-rust-release" \
+              "https://crates.io/api/v1/crates/$name/$version"); then
+              published_from=$(jq -r '.version.repository' <<< "$response")
+              if [ "$published_from" != "$repository" ]; then
+                echo "::error::$name $version on crates.io was published from $published_from, not $repository. The name belongs to someone else: rename the crate."
+                exit 1
+              fi
               echo "$name $version is already on crates.io."
             else
               echo "$name $version needs publishing."
               unpublished="$unpublished $name"
             fi
           done < <(cargo metadata --no-deps --format-version 1 \
-            | jq -r '.packages[] | select(.publish == null or (.publish | length) > 0) | "\(.name) \(.version)"')
+            | jq -r '.packages[] | select(.publish == null or (.publish | length) > 0) | "\(.name) \(.version) \(.repository)"')
 
           echo "crates=$unpublished" >> "$GITHUB_OUTPUT"
 
@@ -130,19 +135,26 @@ jobs:
         run: |
           set -euo pipefail
           cargo metadata --no-deps --format-version 1 \
-            | jq -r '.packages[] | select(.publish == null or (.publish | length) > 0) | "\(.name) \(.version) \(.manifest_path)"' \
-            | while read -r name version manifest; do
+            | jq -r '.packages[] | select(.publish == null or (.publish | length) > 0) | "\(.name) \(.version) \(.repository) \(.manifest_path)"' \
+            | while read -r name version repository manifest; do
                 tag="$name-v$version"
 
                 if gh release view "$tag" > /dev/null 2>&1; then
                   continue
                 fi
 
-                status=$(curl --silent --retry 3 --output /dev/null --write-out '%{http_code}' \
+                response=$(mktemp)
+                status=$(curl --silent --retry 3 --output "$response" --write-out '%{http_code}' \
                   --user-agent "momotombo-laravel-rust-release" \
                   "https://crates.io/api/v1/crates/$name/$version")
                 case "$status" in
-                  200) ;;
+                  200)
+                    published_from=$(jq -r '.version.repository' "$response")
+                    if [ "$published_from" != "$repository" ]; then
+                      echo "::warning::$name $version on crates.io was published from $published_from, so it gets no tag."
+                      continue
+                    fi
+                    ;;
                   404)
                     echo "$name $version isn't on crates.io, so it gets no tag."
                     continue

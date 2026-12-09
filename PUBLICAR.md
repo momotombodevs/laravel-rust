@@ -91,6 +91,7 @@ Luego publica la corrección como una versión nueva.
 | `Add a repository secret named CARGO_REGISTRY_TOKEN` | Falta el secreto | Paso 3 de la configuración inicial |
 | `403 Forbidden` / `this token does not have the required permissions` | El token venció o no cubre ese nombre | Crea un token nuevo y reemplaza el secreto |
 | `the remote server responded with an error: crate name is already taken` | Otra persona publicó ese nombre | Elige otro nombre |
+| `... was published from <otro repo> ... The name belongs to someone else` | Otra persona ya publicó ese nombre y versión, y el workflow no lo publica ni le crea tag | Renombra el crate con un nombre libre |
 | `package ... requires rustc 1.99` | Tu Rust es viejo | `rustup update` |
 | `429 Too Many Requests` al publicar crates nuevos | crates.io limita cuántos crates nuevos publica una cuenta seguidos: unos pocos de golpe y luego uno cada varios minutos | Espera unos minutos y vuelve a correr el workflow `Release` desde la pestaña Actions (`Run workflow`). Solo publica los que faltan |
 | La app no compila con el crate publicado, pero aquí sí | Falta un archivo en `include` | Revisa `cargo package --list` |
