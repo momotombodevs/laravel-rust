@@ -27,7 +27,9 @@ pub struct SentryConfig {
     #[env("SENTRY_SAMPLE_RATE", default = 1.0)]
     pub sample_rate: f32,
 
-    /// The share of requests traced for performance, from `0.0` to `1.0`. `0.0` turns tracing off.
+    /// The share of requests traced for performance, from `0.0` to `1.0`. `0.0` turns tracing off,
+    /// unless a `traces_sampler` set with
+    /// [`with_options`](crate::SentryServiceProvider::with_options) decides instead.
     #[env("SENTRY_TRACES_SAMPLE_RATE", default = 0.0)]
     pub traces_sample_rate: f32,
 
@@ -38,7 +40,7 @@ pub struct SentryConfig {
     pub send_default_pii: bool,
 
     /// Whether `info` and `warn` log lines are kept as breadcrumbs on the next event.
-    #[env("SENTRY_BREADCRUMBS_LOGS", default = true)]
+    #[env("SENTRY_BREADCRUMBS_LOGS_ENABLED", default = true)]
     pub breadcrumbs_logs: bool,
 }
 
@@ -66,6 +68,7 @@ pub(crate) struct Settings {
     pub(crate) traces_sample_rate: f32,
     pub(crate) send_default_pii: bool,
     pub(crate) breadcrumbs_logs: bool,
+    pub(crate) tracing: bool,
 }
 
 impl fmt::Debug for Settings {
@@ -79,13 +82,14 @@ impl fmt::Debug for Settings {
             .field("traces_sample_rate", &self.traces_sample_rate)
             .field("send_default_pii", &self.send_default_pii)
             .field("breadcrumbs_logs", &self.breadcrumbs_logs)
+            .field("tracing", &self.tracing)
             .finish()
     }
 }
 
 impl Settings {
     pub(crate) fn traces(&self) -> bool {
-        self.traces_sample_rate > 0.0
+        self.tracing
     }
 }
 
@@ -110,6 +114,7 @@ impl SentryConfig {
             traces_sample_rate: rate("SENTRY_TRACES_SAMPLE_RATE", self.traces_sample_rate)?,
             send_default_pii: self.send_default_pii,
             breadcrumbs_logs: self.breadcrumbs_logs,
+            tracing: self.traces_sample_rate > 0.0,
         }))
     }
 }

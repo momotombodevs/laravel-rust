@@ -19,8 +19,8 @@ use sentry_laravel_rust::sentry::protocol::{
     Context, EnvelopeItem, Event, SpanStatus, Transaction,
 };
 use sentry_laravel_rust::sentry::test::TestTransport;
-use sentry_laravel_rust::sentry::{Envelope, Transport, TransportFactory};
-use sentry_laravel_rust::{Sentry, SentryServiceProvider};
+use sentry_laravel_rust::sentry::{Envelope, TracesSamplingStrategy, Transport, TransportFactory};
+use sentry_laravel_rust::{Sentry, SentryConfig, SentryServiceProvider};
 
 laravel::db::migrations!(fn migrations = "tests/app/database/migrations");
 
@@ -95,11 +95,15 @@ fn database_url() -> String {
 }
 
 fn configure(transport: impl TransportFactory + 'static) -> ApplicationBuilder {
+    configure_with(SentryServiceProvider::with_transport(transport))
+}
+
+fn configure_with(provider: SentryServiceProvider) -> ApplicationBuilder {
     Application::configure()
         .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_env("SENTRY_DSN", DSN)
         .with_providers(|providers| {
-            providers.add(SentryServiceProvider::with_transport(transport));
+            providers.add(provider);
         })
         .with_routing(|routing, _| {
             routing.web(|route| {
@@ -486,6 +490,134 @@ async fn without_a_traces_sample_rate_no_transaction_is_sent() {
     app.get("/reports").await.assert_ok();
 
     assert!(transactions(&transport).is_empty());
+}
+
+#[laravel::test]
+async fn with_options_can_drop_events_before_they_are_sent() {
+    let transport = TestTransport::new();
+    let app = configure_with(
+        SentryServiceProvider::with_transport(transport.clone())
+            .with_options(|options| options.before_send(|_| None)),
+    )
+    .create();
+
+    app.get("/orders/1042/charge").await.assert_server_error();
+
+    assert!(transport.fetch_and_clear_events().is_empty());
+}
+
+#[laravel::test]
+async fn a_traces_sampler_from_with_options_traces_without_a_sample_rate() {
+    let transport = TestTransport::new();
+    let app = configure_with(
+        SentryServiceProvider::with_transport(transport.clone()).with_options(|options| {
+            options.traces_sampler(|transaction| {
+                if transaction.name().ends_with("/reports") {
+                    1.0
+                } else {
+                    0.0
+                }
+            })
+        }),
+    )
+    .create();
+
+    app.get("/orders/1042/charge").await.assert_server_error();
+    app.get("/reports").await.assert_ok();
+
+    let names: Vec<_> = transactions(&transport)
+        .into_iter()
+        .filter_map(|transaction| transaction.name)
+        .collect();
+    assert_eq!(names, ["GET /reports"]);
+}
+
+#[laravel::test]
+async fn with_options_can_keep_personal_data_out_despite_the_variable() {
+    let transport = TestTransport::new();
+    let app = configure_with(
+        SentryServiceProvider::with_transport(transport.clone())
+            .with_options(|options| options.send_default_pii(false)),
+    )
+    .with_env("SENTRY_SEND_DEFAULT_PII", "true")
+    .create();
+
+    app.get("/as-user")
+        .header("authorization", "Bearer secret-token")
+        .await
+        .assert_server_error();
+
+    let event = only(transport.fetch_and_clear_events());
+    assert!(!event.request.unwrap().headers.contains_key("authorization"));
+    assert!(
+        event
+            .user
+            .is_none_or(|user| user.email.is_none() && user.ip_address.is_none())
+    );
+}
+
+#[laravel::test]
+async fn with_options_can_turn_tracing_off_despite_the_variable() {
+    let transport = TestTransport::new();
+    let app = configure_with(
+        SentryServiceProvider::with_transport(transport.clone()).with_options(|mut options| {
+            options.traces_sampling_strategy = TracesSamplingStrategy::Disabled;
+            options
+        }),
+    )
+    .with_env("SENTRY_TRACES_SAMPLE_RATE", "1.0")
+    .create();
+
+    app.get("/reports").await.assert_ok();
+
+    assert!(transactions(&transport).is_empty());
+}
+
+#[laravel::test]
+async fn send_default_pii_from_with_options_sends_personal_data() {
+    let transport = TestTransport::new();
+    let app = configure_with(
+        SentryServiceProvider::with_transport(transport.clone())
+            .with_options(|options| options.send_default_pii(true)),
+    )
+    .create();
+
+    app.get("/as-user")
+        .header("authorization", "Bearer secret-token")
+        .await
+        .assert_server_error();
+
+    let event = only(transport.fetch_and_clear_events());
+    assert_eq!(
+        event.request.unwrap().headers["authorization"],
+        "Bearer secret-token"
+    );
+    assert_eq!(
+        event.user.unwrap().email.as_deref(),
+        Some("sara@example.com")
+    );
+}
+
+#[laravel::test]
+async fn breadcrumbs_from_log_lines_are_turned_off_with_their_enabled_variable() {
+    let transport = TestTransport::new();
+    let by_default = create(&transport);
+    assert!(
+        by_default
+            .config()
+            .section::<SentryConfig>()
+            .breadcrumbs_logs
+    );
+
+    let turned_off = configure(transport)
+        .with_env("SENTRY_BREADCRUMBS_LOGS_ENABLED", "false")
+        .create();
+    assert!(
+        !turned_off
+            .config()
+            .section::<SentryConfig>()
+            .breadcrumbs_logs
+    );
 }
 
 #[laravel::test]

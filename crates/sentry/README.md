@@ -1,5 +1,11 @@
 # sentry-laravel-rust
 
+[![crates.io](https://img.shields.io/crates/v/sentry-laravel-rust.svg)](https://crates.io/crates/sentry-laravel-rust)
+[![docs.rs](https://img.shields.io/docsrs/sentry-laravel-rust)](https://docs.rs/sentry-laravel-rust)
+[![CI](https://github.com/momotombodevs/laravel-rust/actions/workflows/ci.yml/badge.svg)](https://github.com/momotombodevs/laravel-rust/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE.md)
+![MSRV 1.99](https://img.shields.io/badge/rustc-1.99+-orange.svg)
+
 Report the errors of a [Laravel Rust](https://laravel.com/rust) application to [Sentry](https://sentry.io), with the request, the user, the context's values and the failed job, optional performance tracing, and a `sentry:test` command.
 
 A Rust port of [`sentry/sentry-laravel`](https://github.com/getsentry/sentry-laravel), built on the official [`sentry`](https://crates.io/crates/sentry) crate. Community package, not affiliated with Laravel or Sentry.
@@ -13,9 +19,12 @@ cargo add sentry-laravel-rust
 Register the service provider in `src/app.rs`:
 
 ```rust
+use laravel::Application;
+use sentry_laravel_rust::SentryServiceProvider;
+
 Application::configure()
     .with_providers(|providers| {
-        providers.add(sentry_laravel_rust::SentryServiceProvider::new());
+        providers.add(SentryServiceProvider::new());
     })
 ```
 
@@ -29,10 +38,10 @@ SENTRY_DSN=https://examplePublicKey@o0.ingest.sentry.io/0
 laravel sentry:test
 ```
 
-Without `SENTRY_DSN`, nothing is sent and the application runs as usual. An invalid DSN or sample rate stops the application at startup with a message that names the variable.
+Without `SENTRY_DSN`, nothing is sent and the application runs as usual. An invalid DSN or sample rate stops the application at startup with a message that names the variable, so a typo is found when you deploy, not when the first error goes missing.
 
 > [!IMPORTANT]
-> If you followed the Sentry recipe in Laravel Rust's logging guide (`docs/logging.md`: Sentry's `tracing` layer plus `sentry::init` in a boot hook), remove it. With both, every failure reaches Sentry twice.
+> Sentry's [Laravel Rust guide](https://docs.sentry.io/platforms/rust/guides/laravel-rust/) and the logging guide of Laravel Rust (`docs/logging.md`) set Sentry up by hand: `sentry::init` in a boot hook, plus Sentry's `tracing` layer. This package replaces that setup. If you have it, remove it, or every failure reaches Sentry twice.
 
 ## What is reported
 
@@ -61,10 +70,15 @@ Each event carries:
 | The job's name, queue, connection, ID and attempt | `job.*` tags and `job` context |
 | `info` and `warn` log lines written before the error | Breadcrumbs |
 | `SENTRY_ENVIRONMENT` (or `APP_ENV`) and `SENTRY_RELEASE` | Environment and release |
+| The operating system, the device, the Rust version and the host name | Contexts and `server_name` |
+
+The stack trace has one frame: the place Laravel Rust recorded for the error or the panic. Laravel Rust catches panics itself and errors carry their location rather than a backtrace, so the `sentry` crate's backtrace and panic integrations are left off.
+
+Every event is marked as unhandled (`handled: false`), including errors passed to `laravel::report`, because all of them reach Sentry through Laravel Rust's error handler.
 
 ## Personal data
 
-By default, `SENTRY_SEND_DEFAULT_PII` is `false`, and the package leaves out:
+By default, `SENTRY_SEND_DEFAULT_PII` is `false`, as in [Sentry's guidance on sensitive data](https://docs.sentry.io/platforms/rust/data-management/sensitive-data/), and the package leaves out:
 
 - request headers whose name contains, in any letter case, any of `auth`, `token`, `secret`, `password`, `passwd`, `key`, `session`, `cookie`, `csrf`, `xsrf`, `signature` or `credential`. That covers `authorization`, `cookie`, `x-csrf-token`, `x-api-key`, `x-auth-token`, `x-goog-api-key`, `x-amz-security-token`, `stripe-signature`, `x-hub-signature-256` and the like;
 - the headers that carry the client's address: `x-forwarded-for`, `x-real-ip`, `forwarded`, `cf-connecting-ip`, `true-client-ip` and `x-client-ip`;
@@ -73,9 +87,19 @@ By default, `SENTRY_SEND_DEFAULT_PII` is `false`, and the package leaves out:
 - the values of query string keys that look secret, in the request and in the `referer` header. A key is filtered when it contains, in any letter case and with `-` read as `_`, any of `password`, `passwd`, `pwd`, `secret`, `token`, `api_key`, `apikey`, `access_key`, `private_key`, `auth`, `credential`, `session`, `sessid`, `signature`, `csrf` or `xsrf`, or when it is exactly `code` or `otp`. Its value is replaced with `[Filtered]`: `?page=2&api_key=abc` is sent as `?page=2&api_key=[Filtered]`. A `referer` that isn't a valid URL is sent as `[Filtered]`;
 - path segments that look like tokens, in the URL, the `referer` and the transaction name: a segment of 20 characters or more with both letters and digits, such as a password reset token or a UUID, is sent as `*`. `/reset-password/9f86d0…` is sent as `/reset-password/*`.
 
-With `SENTRY_SEND_DEFAULT_PII=true`, all of them are sent as they are, except that transaction names always mask token-like segments. The URL and the `referer` never carry a fragment or credentials, and the URL never carries the query string, which is sent on its own. Header values are cut at 2 KiB and the query string at 4 KiB.
+> [!WARNING]
+> With `SENTRY_SEND_DEFAULT_PII=true`, all of the above is sent as it is, including `authorization` headers, session cookies and secret query values. Turn it on only when your Sentry project is allowed to store them, and consider [server-side scrubbing](https://docs.sentry.io/security-legal-pii/scrubbing/) as well.
 
-Exception messages and the context's values are sent as your code wrote them, so keep personal data out of them, or add it with `laravel::context::add_hidden`, which is never sent.
+Transaction names always mask token-like segments. The URL and the `referer` never carry a fragment or credentials, and the URL never carries the query string, which is sent on its own. Header values are cut at 2 KiB and the query string at 4 KiB.
+
+Whatever the setting, these are sent as your code wrote them, so keep personal data out of them:
+
+- exception messages and `.context(..)` messages;
+- the context's values (use `laravel::context::add_hidden` for anything personal: hidden values are never sent);
+- the messages of `info` and `warn` log lines, which become breadcrumbs (turn them off with `SENTRY_BREADCRUMBS_LOGS_ENABLED=false`);
+- the server's host name, as `server_name`. Replace it with [`with_options`](#sentry-options) (`options.server_name(..)`) if it identifies something you'd rather not send.
+
+To drop or edit events before they leave the application, use `before_send` in [`with_options`](#sentry-options).
 
 ## The user
 
@@ -111,7 +135,9 @@ pub async fn legacy_checkout(sentry: Inject<Sentry>) -> &'static str {
 }
 ```
 
-`Sentry::current()` finds it anywhere in the application and returns `None` without a DSN. `sentry.hub()` is the request's own hub while a request is handled, for anything else the `sentry` crate offers, such as `configure_scope`. The crate is re-exported as `sentry_laravel_rust::sentry`.
+To report an error, pass it to `laravel::report(error)`: it goes through the error handler, so it is logged and reported like any other failure.
+
+`Sentry::current()` returns the service in code that runs inside the application, such as handlers, middleware, jobs and commands. It returns `None` without a DSN, and in a task spawned with `tokio::spawn`, which runs outside the application's context. `sentry.hub()` is the request's own hub while a request is handled, for anything else the `sentry` crate offers, such as `configure_scope`. The crate is re-exported as `sentry_laravel_rust::sentry`, so you don't need to add it to your `Cargo.toml`.
 
 ## Performance
 
@@ -121,7 +147,14 @@ Set `SENTRY_TRACES_SAMPLE_RATE` above `0` to trace that share of requests:
 SENTRY_TRACES_SAMPLE_RATE=0.2
 ```
 
-Each traced request is a transaction named after its route, as in `GET /orders/{order}`, with its status. The `info` spans your code and the framework open while the request is handled become its child spans, such as calls made with Laravel's HTTP client. A `sentry-trace` header on the request continues the caller's trace, but not its sampling decision: whether a request is traced depends only on `SENTRY_TRACES_SAMPLE_RATE`, so a client can't have all its requests traced.
+Each traced request is a transaction named after its route, as in `GET /orders/{order}`, with its status. The `info` spans your code and the framework open while the request is handled become its child spans, such as calls made with Laravel's HTTP client.
+
+For a different rate per route, use a `traces_sampler` in [`with_options`](#sentry-options). It traces requests even when `SENTRY_TRACES_SAMPLE_RATE` is `0`.
+
+Distributed tracing works in one direction:
+
+- **Incoming:** while tracing is on, a `sentry-trace` header on the request continues the caller's trace, so the request and its errors show in the caller's trace. The caller's sampling decision is not followed: whether a request is traced depends only on your sample rate or sampler, so a client can't have all its requests traced. Of the `baggage` header, only `sentry-org_id` is read, for `strict_trace_continuation`.
+- **Outgoing:** requests your application makes don't carry `sentry-trace` or `baggage` headers, so the services it calls start traces of their own.
 
 A route outside the `web` and `api` groups keeps the name `capture_request` gives it, its method and path, with token-like path segments masked as `*`.
 
@@ -133,18 +166,54 @@ A route outside the `web` and `api` groups keeps the name `capture_request` give
 | `SENTRY_ENVIRONMENT` | `APP_ENV` | The environment events are tagged with. |
 | `SENTRY_RELEASE` | not set | The release events are tagged with, such as a version or a commit. |
 | `SENTRY_SAMPLE_RATE` | `1.0` | The share of error events sent, from `0.0` to `1.0`. |
-| `SENTRY_TRACES_SAMPLE_RATE` | `0.0` | The share of requests traced, from `0.0` to `1.0`. `0.0` turns tracing off. |
+| `SENTRY_TRACES_SAMPLE_RATE` | `0.0` | The share of requests traced, from `0.0` to `1.0`. `0.0` turns tracing off, unless a [`traces_sampler`](#sentry-options) decides instead. |
 | `SENTRY_SEND_DEFAULT_PII` | `false` | Whether personal data is sent. See [Personal data](#personal-data). |
-| `SENTRY_BREADCRUMBS_LOGS` | `true` | Whether `info` and `warn` log lines are kept as breadcrumbs. |
+| `SENTRY_BREADCRUMBS_LOGS_ENABLED` | `true` | Whether `info` and `warn` log lines are kept as breadcrumbs. |
 
-`HTTP_PROXY` and `HTTPS_PROXY` are used to reach Sentry when they are set. You may also change the settings in `src/app.rs`:
+The `sentry` crate also reads `HTTP_PROXY` and `HTTPS_PROXY` (or `http_proxy` and `https_proxy`) to reach Sentry through a proxy, and `SSL_VERIFY`: set to `false`, it turns off the verification of Sentry's TLS certificate. Leave it unset outside local testing.
+
+You may also change the settings in `src/app.rs`. To tag events with your application's version, for example:
 
 ```rust
+use laravel::Application;
+use sentry_laravel_rust::SentryConfig;
+
 Application::configure()
     .with_config(|config, _| {
-        config.section_mut::<sentry_laravel_rust::SentryConfig>().traces_sample_rate = 0.05;
+        let sentry = config.section_mut::<SentryConfig>();
+        sentry.release = Some(format!("{}@{}", env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION")));
+        sentry.traces_sample_rate = 0.05;
     })
 ```
+
+`env!` reads your application's own `Cargo.toml` here, because `src/app.rs` is compiled as part of it. The package can't fill the release in for you, since it would read its own version instead.
+
+### Sentry options
+
+For anything the variables don't cover, `with_options` gives you the `sentry` crate's [`ClientOptions`](https://docs.rs/sentry/latest/sentry/struct.ClientOptions.html) after the package fills them in, so you can set any of [Sentry's options](https://docs.sentry.io/platforms/rust/configuration/options/), such as [`before_send`](https://docs.sentry.io/platforms/rust/configuration/filtering/), `before_breadcrumb`, `traces_sampler`, `server_name`, `max_breadcrumbs` or `in_app_include`:
+
+```rust
+use laravel::Application;
+use sentry_laravel_rust::SentryServiceProvider;
+
+Application::configure()
+    .with_providers(|providers| {
+        providers.add(SentryServiceProvider::new().with_options(|options| {
+            options
+                .before_send(|event| {
+                    let noisy = event.message.as_deref() == Some("expected");
+                    (!noisy).then_some(event)
+                })
+                .traces_sampler(|transaction| {
+                    if transaction.name().ends_with("/up") { 0.0 } else { 0.1 }
+                })
+        }));
+    })
+```
+
+The closure runs once, at startup, and only when `SENTRY_DSN` is set. What it returns wins over the variables: requests are traced whenever the options trace anything, and the package's own filtering of personal data follows the `send_default_pii` it returns.
+
+Keep the DSN, the environment, the release and the sample rates in their variables. The package reads those, and an empty `dsn` in the closure doesn't stop reporting, since the `sentry` crate falls back to `SENTRY_DSN`.
 
 ## The `sentry:test` command
 
@@ -152,7 +221,7 @@ Application::configure()
 laravel sentry:test
 ```
 
-It sends an event, waits up to two seconds for Sentry to accept it, and prints its ID. It exits with status `1` when `SENTRY_DSN` is not set, when the sample rate drops the event, or when the event can't be delivered.
+It sends an event, waits up to two seconds for Sentry to accept it, and prints its ID. It exits with status `1` when `SENTRY_DSN` is not set, when the sample rate or a `before_send` set with `with_options` drops the event, or when the event can't be delivered.
 
 ## Middleware
 
@@ -166,17 +235,19 @@ The provider adds two middleware when `SENTRY_DSN` is set: `capture_request` to 
 
 ## Delivery
 
-Events are queued and sent in the background, so reporting never makes a request wait. When the application stops, events still queued are sent for up to two seconds, so failures of short commands are not lost.
+Events are queued and sent in the background, so reporting never makes a request wait. When the application stops, events still queued are sent for up to two seconds, so failures of short commands are not lost. Change that limit with `shutdown_timeout` in [`with_options`](#sentry-options). To wait for delivery yourself, call `sentry.flush(timeout)`, which blocks the thread: in async code, call it inside `laravel::task::spawn_blocking`.
 
 ## Coming from PHP
 
 | `sentry/sentry-laravel` | `sentry-laravel-rust` |
 | --- | --- |
 | `Integration::handles($exceptions)` in `bootstrap/app.php` | `providers.add(SentryServiceProvider::new())` |
-| `config/sentry.php` | `SENTRY_*` variables, or `SentryConfig` in `with_config` |
+| `config/sentry.php` | `SENTRY_*` variables, `SentryConfig` in `with_config`, or `with_options` |
 | `send_default_pii` | `SENTRY_SEND_DEFAULT_PII` |
 | `traces_sample_rate` | `SENTRY_TRACES_SAMPLE_RATE` |
-| `breadcrumbs.logs` | `SENTRY_BREADCRUMBS_LOGS` |
+| `traces_sampler` | `with_options(\|options\| options.traces_sampler(..))` |
+| `before_send` | `with_options(\|options\| options.before_send(..))` |
+| `breadcrumbs.logs` | `SENTRY_BREADCRUMBS_LOGS_ENABLED` |
 | `php artisan sentry:test` | `laravel sentry:test` |
 | `\Sentry\captureMessage(..)` | `sentry.capture_message(..)` |
 | `\Sentry\captureException($e)` | `laravel::report(error)` |
@@ -187,8 +258,9 @@ Events are queued and sent in the background, so reporting never makes a request
 Version 0.1 doesn't include:
 
 - transactions for queued jobs, commands and scheduled tasks (their errors are reported, they aren't traced), and spans for database queries, which the framework logs at the `debug` level;
-- Sentry's structured logs, metrics, profiling, cron monitors and release health sessions;
-- `before_send` callbacks and ignore lists (use `errors.dont_report::<T>()` for the latter);
+- `sentry-trace` and `baggage` headers on outgoing requests;
+- Sentry's [structured logs](https://docs.sentry.io/platforms/rust/logs/), metrics, profiling, cron monitors and release health sessions;
+- stack traces with more than one frame (see [What is reported](#what-is-reported));
 - request bodies and uploaded files, which are never sent.
 
 Each request has breadcrumbs of its own. Outside requests, as in a queue worker, breadcrumbs are kept per thread, as the `sentry` crate does, so a job's event may also show log lines of an earlier job that ran on the same thread.
@@ -199,6 +271,8 @@ Each request has breadcrumbs of its own. Outside requests, as in a queue worker,
 | --- | --- | --- | --- |
 | 0.1 | 0.2 | 1.99 or later | 0.49 |
 
+The minimum Rust version follows Laravel Rust's. Raising it is a minor version change while the package is at `0.y`.
+
 The `sentry` crate is used without its default features: it sends over HTTPS with `reqwest` and `rustls`, using the TLS crypto provider Laravel Rust installs (no OpenSSL, no second provider), and leaves panics to Laravel's error handler.
 
 ## Testing
@@ -207,7 +281,7 @@ The `sentry` crate is used without its default features: it sends over HTTPS wit
 cargo test
 ```
 
-The tests hand events to `sentry::test::TestTransport` through `SentryServiceProvider::with_transport(..)`, so nothing reaches the network. Use the same in your application's tests:
+The tests hand events to `sentry::test::TestTransport` through `SentryServiceProvider::with_transport(..)`, so nothing reaches the network. Use the same in your application's tests, with the `sentry` crate's `test` feature in your `[dev-dependencies]`:
 
 ```rust
 let transport = sentry::test::TestTransport::new();
@@ -219,7 +293,14 @@ let app = app::testing::configure()
     .create();
 ```
 
-With a transport of its own, the provider doesn't touch Sentry's process-wide hub, so tests that run in parallel don't see each other's events.
+With a transport of its own, the provider doesn't touch Sentry's process-wide hub, so tests that run in parallel don't see each other's events. `with_options` works on it too.
+
+## Learn more
+
+- [Sentry for Rust](https://docs.sentry.io/platforms/rust/): the SDK this package is built on.
+- [Configuration options](https://docs.sentry.io/platforms/rust/configuration/options/), [filtering](https://docs.sentry.io/platforms/rust/configuration/filtering/) and [sampling](https://docs.sentry.io/platforms/rust/configuration/sampling/).
+- [Tracing](https://docs.sentry.io/platforms/rust/tracing/) and [sensitive data](https://docs.sentry.io/platforms/rust/data-management/sensitive-data/).
+- The [API documentation](https://docs.rs/sentry-laravel-rust) of this package.
 
 ## Credits
 
