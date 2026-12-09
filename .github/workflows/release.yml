@@ -1,9 +1,10 @@
 # Adapted from https://github.com/laravel-rust/crates (MIT License, Copyright (c) 2026 Muhammad Usama Riaz).
 name: Release
 
-# Publishes every crate in the workspace whose current version isn't on crates.io yet.
-# A crate is released by merging it, or a version bump, into main. Crates with
-# `publish = false` in their Cargo.toml are left alone.
+# Publishes every crate in the workspace whose current version isn't on crates.io yet,
+# then gives each published version a `<crate>-v<version>` tag and a GitHub release
+# with its CHANGELOG.md section. A crate is released by merging it, or a version bump,
+# into main. Crates with `publish = false` in their Cargo.toml are left alone.
 #
 # Needs a repository secret named CARGO_REGISTRY_TOKEN: a crates.io API token
 # allowed to publish new crates and update existing ones.
@@ -28,8 +29,12 @@ jobs:
   publish:
     name: Publish to crates.io
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - uses: dtolnay/rust-toolchain@stable
 
@@ -99,3 +104,59 @@ jobs:
             CARGO_TARGET_DIR="$PWD/target" cargo test --manifest-path "$unpacked/Cargo.toml"
             cargo publish --no-verify -p "$crate"
           done
+
+  # A job of its own, so the token that can write to the repository never shares a
+  # runner with the dependency build scripts that publishing compiles. It runs even
+  # when publishing failed partway, so the crates that did reach crates.io still get
+  # their tag, and a rerun tags any version left without one.
+  tag:
+    name: Tag and create GitHub releases
+    needs: publish
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Tag and create GitHub releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          cargo metadata --no-deps --format-version 1 \
+            | jq -r '.packages[] | select(.publish == null or (.publish | length) > 0) | "\(.name) \(.version) \(.manifest_path)"' \
+            | while read -r name version manifest; do
+                tag="$name-v$version"
+
+                if gh release view "$tag" > /dev/null 2>&1; then
+                  continue
+                fi
+
+                status=$(curl --silent --retry 3 --output /dev/null --write-out '%{http_code}' \
+                  --user-agent "momotombo-laravel-rust-release" \
+                  "https://crates.io/api/v1/crates/$name/$version")
+                case "$status" in
+                  200) ;;
+                  404)
+                    echo "$name $version isn't on crates.io, so it gets no tag."
+                    continue
+                    ;;
+                  *)
+                    echo "::error::crates.io answered $status for $name $version. Rerun the Release workflow."
+                    exit 1
+                    ;;
+                esac
+
+                notes=$(mktemp)
+                awk -v version="$version" '/^## / { found = ($2 == version); next } found' \
+                  "$(dirname "$manifest")/CHANGELOG.md" > "$notes"
+                printf '\nhttps://crates.io/crates/%s/%s\n' "$name" "$version" >> "$notes"
+
+                gh release create "$tag" --target "$GITHUB_SHA" --title "$name $version" --notes-file "$notes" --latest=false
+              done

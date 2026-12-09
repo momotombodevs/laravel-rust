@@ -30,7 +30,7 @@ The layout below is `crates/pdf-merger/`; other crates follow the same shape.
 
 ## Releasing
 
-Crates are published by the `Release` workflow when a new version reaches `main`; never run `cargo publish` unless the user asks. The steps are in `PUBLICAR.md` and the `releasing` skill.
+Crates are published, tagged `<crate>-v<version>`, and given a GitHub release by the `Release` workflow when a new version reaches `main`; bump a version with `scripts/bump-version.sh`. Never create release tags by hand, and never run `cargo publish` unless the user asks. The steps are in `PUBLICAR.md` and the `releasing` skill.
 
 ## Tests
 

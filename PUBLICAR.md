@@ -1,6 +1,6 @@
 # Cómo publicar los paquetes
 
-Los crates de este repo se publican en [crates.io](https://crates.io) solos: al hacer merge a `main`, el workflow [`release.yml`](.github/workflows/release.yml) publica cada crate de `crates/` cuya versión todavía no esté en crates.io. Publicar es, entonces, subir el número de versión y hacer merge.
+Los crates de este repo se publican en [crates.io](https://crates.io) solos: al hacer merge a `main`, el workflow [`release.yml`](.github/workflows/release.yml) publica cada crate de `crates/` cuya versión todavía no esté en crates.io. Después crea, por cada versión publicada, el tag `<crate>-v<versión>` (por ejemplo `laravel-pdf-merger-v0.1.0`) y un GitHub Release con la sección de esa versión del `CHANGELOG.md`. Publicar es, entonces, subir el número de versión y hacer merge.
 
 Una versión publicada no se puede reemplazar ni borrar, solo retirar (`yank`). Antes de hacer merge de un cambio de versión, revisa todo con los pasos de abajo.
 
@@ -21,8 +21,14 @@ Sin el secreto, el workflow de publicación falla con el mensaje `Add a reposito
 
 ## Publicar una versión nueva de un crate
 
-1. **Elige la versión.** Mientras un crate esté en `0.y.z`, un cambio que rompe la API pública sube `y` (`0.1.3` → `0.2.0`). Rompe la API quitar o renombrar algo público, cambiar una ruta, agregar un ajuste obligatorio, renombrar una variable de entorno o cambiar una migración. Cualquier otro cambio sube `z` (`0.1.3` → `0.1.4`).
-2. **Cambia la versión** en `crates/<nombre>/Cargo.toml` y anota los cambios en `crates/<nombre>/CHANGELOG.md`.
+1. **Anota los cambios** mientras trabajas, en una sección `## Unreleased` arriba de `crates/<nombre>/CHANGELOG.md`. Esa sección se vuelve las notas del GitHub Release.
+2. **Sube la versión** con el script, desde la raíz del repo. Mientras un crate esté en `0.y.z`, un cambio que rompe la API pública usa `minor` (`0.1.3` → `0.2.0`). Rompe la API quitar o renombrar algo público, cambiar una ruta, agregar un ajuste obligatorio, renombrar una variable de entorno o cambiar una migración. Cualquier otro cambio usa `patch` (`0.1.3` → `0.1.4`).
+
+   ```shell
+   scripts/bump-version.sh pdf-merger patch
+   ```
+
+   En lugar de `patch` acepta `minor`, `major` o una versión exacta como `0.3.0`. El script cambia la versión en `Cargo.toml` y en `Cargo.lock`, y convierte `## Unreleased` en `## 0.1.4 - <fecha de hoy>`. Si no hay sección `## Unreleased` o está vacía, no cambia nada.
 3. **Revisa todo localmente**, desde la raíz del repo (hace falta Rust 1.99 o más nuevo: `rustup update`):
 
    ```shell
@@ -41,13 +47,9 @@ Sin el secreto, el workflow de publicación falla con el mensaje `Add a reposito
    cargo publish -p laravel-authentication-log --dry-run --features laravel-rust/database-sqlite
    ```
 4. **Abre un PR** con el cambio. Cuando `CI` pase, haz merge a `main`.
-5. **Confirma la publicación.** En la pestaña Actions, el workflow `Release` dice qué crates publicó. La versión nueva aparece en `https://crates.io/crates/<nombre>` en un par de minutos, y la documentación en docs.rs un rato después.
-6. **Etiqueta la versión (opcional).** El workflow no crea tags. Si quieres uno por versión, usa el nombre del crate, porque en un monorepo hay varios:
+5. **Confirma la publicación.** En la pestaña Actions, el workflow `Release` dice qué crates publicó. La versión nueva aparece en `https://crates.io/crates/<nombre>` en un par de minutos, y la documentación en docs.rs un rato después. El tag y el release quedan en la página Releases del repo (`gh release list`).
 
-   ```shell
-   git tag laravel-pdf-merger-v0.1.0
-   git push origin laravel-pdf-merger-v0.1.0
-   ```
+   El tag apunta al commit en que corrió el workflow, que normalmente es el que publicó el crate. Si una corrida publica algunos crates y falla en otros, los publicados igual reciben su tag, y al volver a correr `Release` desde Actions se crean los tags que falten. No crees estos tags a mano: el workflow salta las versiones que ya tienen release.
 
 ## Publicar un crate nuevo
 
