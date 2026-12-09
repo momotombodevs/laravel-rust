@@ -3,7 +3,7 @@
 #
 # Sets a new version for one crate and turns the `## Unreleased` section of its
 # CHANGELOG.md into `## X.Y.Z - <today>`. <crate> is the folder in crates/
-# (`pdf-merger`) or the package name (`laravel-pdf-merger`).
+# (`pdf-merger`) or the package name (`laravel-pdfmerger`).
 set -euo pipefail
 
 if [ $# -ne 2 ]; then

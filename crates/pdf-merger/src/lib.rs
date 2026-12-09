@@ -6,7 +6,7 @@
 //! ```ignore
 //! use laravel::http::Download;
 //! use laravel::prelude::*;
-//! use laravel_pdf_merger::{Pages, PdfMerger};
+//! use laravel_pdfmerger::{Pages, PdfMerger};
 //!
 //! pub async fn case_file(Params(id): Params<u64>) -> laravel::Result<Download> {
 //!     let merged = PdfMerger::new()

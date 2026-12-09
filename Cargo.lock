@@ -2324,7 +2324,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "laravel-pdf-merger"
+name = "laravel-pdfmerger"
 version = "0.1.0"
 dependencies = [
  "laravel-rust",
@@ -2902,20 +2902,6 @@ dependencies = [
  "tracing",
  "url",
  "uuid",
-]
-
-[[package]]
-name = "laravel-sentry"
-version = "0.1.0"
-dependencies = [
- "laravel-rust",
- "sentry",
- "serde",
- "serde_json",
- "thiserror",
- "tracing",
- "tracing-subscriber",
- "url",
 ]
 
 [[package]]
@@ -4365,6 +4351,20 @@ dependencies = [
  "rand 0.10.4",
  "sentry-types",
  "serde_json",
+ "url",
+]
+
+[[package]]
+name = "sentry-laravel-rust"
+version = "0.1.0"
+dependencies = [
+ "laravel-rust",
+ "sentry",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tracing",
+ "tracing-subscriber",
  "url",
 ]
 

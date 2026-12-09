@@ -17,7 +17,7 @@ use crate::logging;
 ///
 /// ```no_run
 /// use laravel::Application;
-/// use laravel_sentry::SentryServiceProvider;
+/// use sentry_laravel_rust::SentryServiceProvider;
 ///
 /// let app = Application::configure().with_providers(|providers| {
 ///     providers.add(SentryServiceProvider::new());

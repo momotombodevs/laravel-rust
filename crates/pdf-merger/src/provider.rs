@@ -7,7 +7,7 @@ use laravel::foundation::ServiceProvider;
 /// ```ignore
 /// Application::configure()
 ///     .with_providers(|providers| {
-///         providers.add(laravel_pdf_merger::PdfMergerServiceProvider);
+///         providers.add(laravel_pdfmerger::PdfMergerServiceProvider);
 ///     })
 /// ```
 ///

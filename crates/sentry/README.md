@@ -1,4 +1,4 @@
-# laravel-sentry
+# sentry-laravel-rust
 
 Report the errors of a [Laravel Rust](https://laravel.com/rust) application to [Sentry](https://sentry.io), with the request, the user, the context's values and the failed job, optional performance tracing, and a `sentry:test` command.
 
@@ -7,7 +7,7 @@ A Rust port of [`sentry/sentry-laravel`](https://github.com/getsentry/sentry-lar
 ## Installation
 
 ```shell
-cargo add laravel-sentry
+cargo add sentry-laravel-rust
 ```
 
 Register the service provider in `src/app.rs`:
@@ -15,7 +15,7 @@ Register the service provider in `src/app.rs`:
 ```rust
 Application::configure()
     .with_providers(|providers| {
-        providers.add(laravel_sentry::SentryServiceProvider::new());
+        providers.add(sentry_laravel_rust::SentryServiceProvider::new());
     })
 ```
 
@@ -87,14 +87,14 @@ use laravel::http::{Next, Request, Response, middleware};
 #[middleware]
 pub async fn identify_user(request: Request, next: Next) -> Response {
     if let Some(id) = request.header("x-user-id") {
-        laravel_sentry::set_user(id);
+        sentry_laravel_rust::set_user(id);
     }
 
     next.run(request).await
 }
 ```
 
-`set_user` adds `user_id` to the context, so your log lines carry it too, and errors reported afterwards have it as the user's ID. A context value named `user.id` or `auth.id` works the same. `laravel_sentry::set_user_email(email)` adds the email address, which is sent only when `SENTRY_SEND_DEFAULT_PII` is `true` and never written to the logs.
+`set_user` adds `user_id` to the context, so your log lines carry it too, and errors reported afterwards have it as the user's ID. A context value named `user.id` or `auth.id` works the same. `sentry_laravel_rust::set_user_email(email)` adds the email address, which is sent only when `SENTRY_SEND_DEFAULT_PII` is `true` and never written to the logs.
 
 ## Sending events yourself
 
@@ -102,8 +102,8 @@ The `Sentry` service is available in handlers when `SENTRY_DSN` is set:
 
 ```rust
 use laravel::prelude::*;
-use laravel_sentry::Sentry;
-use laravel_sentry::sentry::Level;
+use sentry_laravel_rust::Sentry;
+use sentry_laravel_rust::sentry::Level;
 
 pub async fn legacy_checkout(sentry: Inject<Sentry>) -> &'static str {
     sentry.capture_message("The legacy checkout was used", Level::Warning);
@@ -111,7 +111,7 @@ pub async fn legacy_checkout(sentry: Inject<Sentry>) -> &'static str {
 }
 ```
 
-`Sentry::current()` finds it anywhere in the application and returns `None` without a DSN. `sentry.hub()` is the request's own hub while a request is handled, for anything else the `sentry` crate offers, such as `configure_scope`. The crate is re-exported as `laravel_sentry::sentry`.
+`Sentry::current()` finds it anywhere in the application and returns `None` without a DSN. `sentry.hub()` is the request's own hub while a request is handled, for anything else the `sentry` crate offers, such as `configure_scope`. The crate is re-exported as `sentry_laravel_rust::sentry`.
 
 ## Performance
 
@@ -142,7 +142,7 @@ A route outside the `web` and `api` groups keeps the name `capture_request` give
 ```rust
 Application::configure()
     .with_config(|config, _| {
-        config.section_mut::<laravel_sentry::SentryConfig>().traces_sample_rate = 0.05;
+        config.section_mut::<sentry_laravel_rust::SentryConfig>().traces_sample_rate = 0.05;
     })
 ```
 
@@ -160,7 +160,7 @@ The provider adds two middleware when `SENTRY_DSN` is set: `capture_request` to 
 
 ```rust
 .with_middleware(|middleware, _| {
-    middleware.remove::<laravel_sentry::name_transaction>();
+    middleware.remove::<sentry_laravel_rust::name_transaction>();
 })
 ```
 
@@ -170,7 +170,7 @@ Events are queued and sent in the background, so reporting never makes a request
 
 ## Coming from PHP
 
-| `sentry/sentry-laravel` | `laravel-sentry` |
+| `sentry/sentry-laravel` | `sentry-laravel-rust` |
 | --- | --- |
 | `Integration::handles($exceptions)` in `bootstrap/app.php` | `providers.add(SentryServiceProvider::new())` |
 | `config/sentry.php` | `SENTRY_*` variables, or `SentryConfig` in `with_config` |
@@ -180,7 +180,7 @@ Events are queued and sent in the background, so reporting never makes a request
 | `php artisan sentry:test` | `laravel sentry:test` |
 | `\Sentry\captureMessage(..)` | `sentry.capture_message(..)` |
 | `\Sentry\captureException($e)` | `laravel::report(error)` |
-| `\Sentry\configureScope(fn ($scope) => $scope->setUser([...]))` | `laravel_sentry::set_user(id)` |
+| `\Sentry\configureScope(fn ($scope) => $scope->setUser([...]))` | `sentry_laravel_rust::set_user(id)` |
 
 ## Limitations
 
@@ -195,7 +195,7 @@ Each request has breadcrumbs of its own. Outside requests, as in a queue worker,
 
 ## Compatibility
 
-| laravel-sentry | Laravel Rust | Rust | sentry |
+| sentry-laravel-rust | Laravel Rust | Rust | sentry |
 | --- | --- | --- | --- |
 | 0.1 | 0.2 | 1.99 or later | 0.49 |
 
@@ -214,7 +214,7 @@ let transport = sentry::test::TestTransport::new();
 let app = app::testing::configure()
     .with_env("SENTRY_DSN", "https://public@sentry.invalid/1")
     .with_providers(|providers| {
-        providers.add(laravel_sentry::SentryServiceProvider::with_transport(transport.clone()));
+        providers.add(sentry_laravel_rust::SentryServiceProvider::with_transport(transport.clone()));
     })
     .create();
 ```

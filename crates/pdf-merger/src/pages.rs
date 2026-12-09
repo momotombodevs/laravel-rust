@@ -5,7 +5,7 @@ use crate::error::PdfMergeError;
 /// Which pages of a document to take, counted from 1 in the order they should appear.
 ///
 /// ```
-/// use laravel_pdf_merger::Pages;
+/// use laravel_pdfmerger::Pages;
 ///
 /// let all = Pages::All;
 /// let some = Pages::list([3, 1]);          // page 3, then page 1

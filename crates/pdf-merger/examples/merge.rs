@@ -6,7 +6,7 @@
 //!
 //! Each input may end with `:` and a page selection; without one, every page is taken.
 
-use laravel_pdf_merger::{Pages, PdfMerger};
+use laravel_pdfmerger::{Pages, PdfMerger};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args().skip(1);

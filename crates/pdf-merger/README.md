@@ -1,4 +1,4 @@
-# laravel-pdf-merger
+# laravel-pdfmerger
 
 Merge PDF files in [Laravel Rust](https://laravel.com/rust): whole documents or selected pages, from paths, bytes or storage disks, then save the result, store it on a disk, download it, or show it in the browser.
 
@@ -7,7 +7,7 @@ A Rust port of [`webklex/laravel-pdfmerger`](https://github.com/Webklex/laravel-
 ```rust
 use laravel::http::Download;
 use laravel::prelude::*;
-use laravel_pdf_merger::{Pages, PdfMerger};
+use laravel_pdfmerger::{Pages, PdfMerger};
 
 pub async fn case_file(Params(id): Params<u64>) -> laravel::Result<Download> {
     let merged = PdfMerger::new()
@@ -25,7 +25,7 @@ pub async fn case_file(Params(id): Params<u64>) -> laravel::Result<Download> {
 ## Installation
 
 ```shell
-cargo add laravel-pdf-merger
+cargo add laravel-pdfmerger
 ```
 
 The merger works on its own. To read the `PDF_MERGER_*` settings, register the service provider in `src/app.rs`:
@@ -33,7 +33,7 @@ The merger works on its own. To read the `PDF_MERGER_*` settings, register the s
 ```rust
 Application::configure()
     .with_providers(|providers| {
-        providers.add(laravel_pdf_merger::PdfMergerServiceProvider);
+        providers.add(laravel_pdfmerger::PdfMergerServiceProvider);
     })
 ```
 
@@ -70,7 +70,7 @@ From a handler, return `merged.download()` to make the browser save the file, or
 
 ## Coming from PHP
 
-| `webklex/laravel-pdfmerger` | `laravel-pdf-merger` |
+| `webklex/laravel-pdfmerger` | `laravel-pdfmerger` |
 | --- | --- |
 | `PDFMerger::init()` | `PdfMerger::new()` |
 | `addPDF($path, 'all')` | `.add_path(path, Pages::All)?` |
@@ -95,7 +95,7 @@ Apply them with `PdfMerger::with_config(&laravel::config().section::<PdfMergerCo
 ```rust
 Application::configure()
     .with_config(|config, _| {
-        config.section_mut::<laravel_pdf_merger::PdfMergerConfig>().compress = false;
+        config.section_mut::<laravel_pdfmerger::PdfMergerConfig>().compress = false;
     })
 ```
 

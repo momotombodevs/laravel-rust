@@ -3,7 +3,7 @@ use sentry::protocol::Level;
 
 use crate::client::{FLUSH_TIMEOUT, Sentry};
 
-const TEST_MESSAGE: &str = "This is a test event sent from laravel-sentry.";
+const TEST_MESSAGE: &str = "This is a test event sent from sentry-laravel-rust.";
 
 /// Send a test event to Sentry to check the configuration
 #[command("sentry:test")]

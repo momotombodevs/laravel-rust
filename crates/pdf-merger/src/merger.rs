@@ -12,9 +12,9 @@ type Result<T> = std::result::Result<T, PdfMergeError>;
 /// Merges whole PDFs or selected pages into one document, in the order they are added.
 ///
 /// ```no_run
-/// use laravel_pdf_merger::{Pages, PdfMerger};
+/// use laravel_pdfmerger::{Pages, PdfMerger};
 ///
-/// # fn run(annex: Vec<u8>) -> Result<(), laravel_pdf_merger::PdfMergeError> {
+/// # fn run(annex: Vec<u8>) -> Result<(), laravel_pdfmerger::PdfMergeError> {
 /// let merged = PdfMerger::new()
 ///     .add_path("storage/invoices/0001.pdf", Pages::All)?
 ///     .add_bytes(&annex, Pages::list([1, 3]))?
