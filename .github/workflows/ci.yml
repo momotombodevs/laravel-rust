@@ -34,3 +34,6 @@ jobs:
 
       - name: Test
         run: cargo test --workspace
+
+      - name: Test release scripts
+        run: scripts/bump-version.test.sh

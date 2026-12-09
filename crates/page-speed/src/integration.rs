@@ -13,12 +13,11 @@ pub(crate) async fn optimize(
 ) -> laravel::Result<Response> {
     let config = laravel::config();
     let defaults;
-    let settings = match config.get::<PageSpeedConfig>() {
-        Some(settings) => settings,
-        None => {
-            defaults = PageSpeedConfig::default();
-            &defaults
-        }
+    let settings = if let Some(settings) = config.get::<PageSpeedConfig>() {
+        settings
+    } else {
+        defaults = PageSpeedConfig::default();
+        &defaults
     };
     if !settings.enable || request.method() == Method::HEAD || settings.skip.matches(request.path())
     {
@@ -47,19 +46,16 @@ pub(crate) async fn optimize(
     .await
     .ok()
     .flatten();
-    let body = match optimized {
-        Some(optimized) => {
-            parts
-                .headers
-                .insert(CONTENT_LENGTH, HeaderValue::from(optimized.len()));
-            Body::from(optimized)
-        }
-        None => {
-            tracing::warn!(
-                "laravel-page-speed could not optimize an HTML response and sent it unchanged"
-            );
-            Body::from(original)
-        }
+    let body = if let Some(optimized) = optimized {
+        parts
+            .headers
+            .insert(CONTENT_LENGTH, HeaderValue::from(optimized.len()));
+        Body::from(optimized)
+    } else {
+        tracing::warn!(
+            "laravel-page-speed could not optimize an HTML response and sent it unchanged"
+        );
+        Body::from(original)
     };
 
     Ok(Response::from_http(

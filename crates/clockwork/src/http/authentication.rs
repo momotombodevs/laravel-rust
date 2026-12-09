@@ -1,7 +1,7 @@
 use laravel::config::Section;
 use laravel::hash;
 use laravel::http::{Json, Next, Request, Response, StatusCode, middleware};
-use serde_json::{Value, json};
+use serde_json::json;
 
 use crate::config::ClockworkConfig;
 
@@ -48,8 +48,10 @@ pub async fn authenticate(
 }
 
 fn authentication_required(message: &str) -> Response {
-    let body: Value = json!({ "message": message, "requires": ["password"] });
-    Response::new(Json(body)).with_status(StatusCode::FORBIDDEN)
+    Response::new(Json(
+        json!({ "message": message, "requires": ["password"] }),
+    ))
+    .with_status(StatusCode::FORBIDDEN)
 }
 
 fn same_secret(given: &[u8], expected: &[u8]) -> bool {

@@ -89,7 +89,11 @@ fn create() -> Application {
 }
 
 async fn sign_in(app: &Application, user_id: i64, ip: [u8; 4], user_agent: &str) {
-    app.post(format!("/login/{user_id}"))
+    post_from(app, &format!("/login/{user_id}"), ip, user_agent).await;
+}
+
+async fn post_from(app: &Application, path: &str, ip: [u8; 4], user_agent: &str) {
+    app.post(path)
         .with_ip(ip)
         .header("user-agent", user_agent)
         .await
@@ -123,11 +127,7 @@ async fn login_stores_the_ip_address_and_user_agent_of_the_request(app: Applicat
 
 #[laravel::test(app = create)]
 async fn failed_stores_an_unsuccessful_attempt(app: Application) {
-    app.post("/failed/7")
-        .with_ip(OFFICE)
-        .header("user-agent", LAPTOP)
-        .await
-        .assert_ok();
+    post_from(&app, "/failed/7", OFFICE, LAPTOP).await;
     app.post("/failed").with_ip(HOME).await.assert_ok();
 
     app.assert_database_has(
@@ -153,11 +153,7 @@ async fn logout_closes_only_the_latest_open_entry_of_the_same_device(app: Applic
     app.travel(1.minute());
     sign_in(&app, 8, OFFICE, LAPTOP).await;
 
-    app.post("/logout/7")
-        .with_ip(OFFICE)
-        .header("user-agent", LAPTOP)
-        .await
-        .assert_ok();
+    post_from(&app, "/logout/7", OFFICE, LAPTOP).await;
 
     let entries = AuthenticationLog::for_user(7, 10).await.unwrap();
     let closed: Vec<bool> = entries
@@ -175,17 +171,9 @@ async fn logout_closes_only_the_latest_open_entry_of_the_same_device(app: Applic
 
 #[laravel::test(app = create)]
 async fn logout_without_an_open_entry_changes_nothing(app: Application) {
-    app.post("/failed/7")
-        .with_ip(OFFICE)
-        .header("user-agent", LAPTOP)
-        .await
-        .assert_ok();
+    post_from(&app, "/failed/7", OFFICE, LAPTOP).await;
 
-    app.post("/logout/7")
-        .with_ip(OFFICE)
-        .header("user-agent", LAPTOP)
-        .await
-        .assert_ok();
+    post_from(&app, "/logout/7", OFFICE, LAPTOP).await;
 
     app.assert_database_missing(
         TABLE,
@@ -236,11 +224,7 @@ async fn failed_attempts_do_not_count_as_known_devices(app: Application) {
     let notifications = notification::fake();
 
     sign_in(&app, 7, OFFICE, LAPTOP).await;
-    app.post("/failed/7")
-        .with_ip(HOME)
-        .header("user-agent", PHONE)
-        .await
-        .assert_ok();
+    post_from(&app, "/failed/7", HOME, PHONE).await;
     sign_in(&app, 7, HOME, PHONE).await;
 
     notifications.assert_sent_times::<NewDevice>(1);
@@ -271,11 +255,7 @@ async fn failed_logins_are_notified_when_turned_on() {
     app.scope(async || {
         let notifications = notification::fake();
 
-        app.post("/failed/7")
-            .with_ip(HOME)
-            .header("user-agent", PHONE)
-            .await
-            .assert_ok();
+        post_from(&app, "/failed/7", HOME, PHONE).await;
         app.post("/failed").with_ip(HOME).await.assert_ok();
 
         notifications.assert_sent_to_where::<FailedLogin>(&recipient(7), |sent| {

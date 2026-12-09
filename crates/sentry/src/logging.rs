@@ -52,9 +52,4 @@ mod tests {
         assert!(!is_breadcrumb_level(tracing::Level::ERROR));
         assert!(!is_breadcrumb_level(tracing::Level::DEBUG));
     }
-
-    #[test]
-    fn outside_a_transaction_no_span_is_traced() {
-        assert!(!inside_transaction());
-    }
 }

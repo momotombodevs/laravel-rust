@@ -17,7 +17,6 @@ pub struct PdfMergerServiceProvider;
 
 impl ServiceProvider for PdfMergerServiceProvider {
     fn config(&self, config: &mut Config, env: &Env) {
-        // Load every `#[derive(Section)]` struct in this crate.
         config.discover(env!("CARGO_CRATE_NAME"), env);
     }
 

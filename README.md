@@ -55,7 +55,7 @@ A new package goes in `crates/<name>/`, inherits the workspace's package fields,
 
 The full guide, in Spanish, is [PUBLICAR.md](PUBLICAR.md).
 
-Merging a new crate, or a version bump, into `main` publishes it: the release workflow publishes every crate whose current version is not on crates.io yet. It needs a repository secret named `CARGO_REGISTRY_TOKEN` with a crates.io API token that can publish new crates and update existing ones. A crate with `publish = false` is left alone.
+Merging a new crate, or a version bump, into `main` publishes it: the release workflow publishes every crate whose current version is not on crates.io yet, tags it `<crate>-v<version>`, and creates a GitHub release from its `CHANGELOG.md`. `scripts/bump-version.sh <crate> <patch|minor|major>` prepares a version bump. It needs a repository secret named `CARGO_REGISTRY_TOKEN` with a crates.io API token that can publish new crates and update existing ones. A crate with `publish = false` is left alone.
 
 ## License
 

@@ -18,15 +18,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     for input in args {
         let (path, pages) = match input.rsplit_once(':') {
             Some((path, pages)) if !pages.is_empty() && !pages.contains('/') => {
-                (path.to_owned(), pages.parse::<Pages>()?)
+                (path, pages.parse::<Pages>()?)
             }
-            _ => (input.clone(), Pages::All),
+            _ => (input.as_str(), Pages::All),
         };
         merger = merger.add_path(path, pages)?;
     }
 
-    let merged = merger.merge()?;
-    merged.save(&output)?;
-    println!("{output}: {} pages", merged.page_count());
+    let pdf = merger.merge()?;
+    pdf.save(&output)?;
+    println!("{output}: {} pages", pdf.page_count());
     Ok(())
 }

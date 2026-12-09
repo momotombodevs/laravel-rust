@@ -196,8 +196,7 @@ pub async fn log(request: Request) -> StatusCode {
     let logs = request
         .content()
         .and_then(|body| serde_json::from_slice::<Logs>(body).ok())
-        .map(|logs| logs.logs)
-        .unwrap_or_default();
+        .map_or_default(|logs| logs.logs);
     for message in logs.iter().take(MAX_LOG_ENTRIES) {
         let message: String = message
             .chars()

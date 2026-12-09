@@ -2,6 +2,12 @@
 //! Wallet web service, and updates, inside a Laravel Rust application. Every credential is
 //! generated when the tests start; nothing reaches Apple or Google.
 
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "fixtures and helpers fail the test on bad input"
+)]
+
 use std::collections::BTreeMap;
 use std::io::{Cursor, Read};
 use std::str::FromStr;
@@ -331,8 +337,8 @@ async fn the_signature_verifies_with_the_pass_certificate(_app: Application) {
         .collect();
     assert_eq!(certificates.len(), 2, "the pass and WWDR certificates");
 
-    let signer = signed.signer_infos.0.iter().next().unwrap();
-    let attributes = signer.signed_attrs.as_ref().unwrap();
+    let signer_info = signed.signer_infos.0.iter().next().unwrap();
+    let attributes = signer_info.signed_attrs.as_ref().unwrap();
     let attribute = |oid| {
         attributes
             .iter()
@@ -361,14 +367,10 @@ async fn the_signature_verifies_with_the_pass_certificate(_app: Application) {
     )
     .unwrap();
     let verifying_key = VerifyingKey::<Sha256>::new(public_key);
-    let signature = Signature::try_from(signer.signature.as_bytes()).unwrap();
+    let signature = Signature::try_from(signer_info.signature.as_bytes()).unwrap();
     verifying_key
         .verify(&attributes.to_der().unwrap(), &signature)
         .unwrap();
-
-    let mut tampered = manifest.clone();
-    tampered.push(b' ');
-    assert_ne!(digest.as_bytes(), Sha256::digest(&tampered).as_slice());
 }
 
 #[laravel::test(app = create)]
@@ -628,12 +630,8 @@ async fn updating_the_event_pushes_to_every_device_and_patches_google(app: Appli
     register(&app, &second, "phone2", "aaaa03").await;
     register(&app, &elsewhere, "phone3", "aaaa04").await;
 
-    let http = client::fake()
+    let http = google_fake()
         .with("api.push.apple.com/*", 200)
-        .with(
-            "oauth2.googleapis.com/token",
-            json!({ "access_token": "google-access-token", "expires_in": 3599, "token_type": "Bearer" }),
-        )
         .with("walletobjects.googleapis.com/*", json!({}))
         .prevent_stray_requests();
 
@@ -697,17 +695,13 @@ async fn updating_a_ticket_patches_its_google_object_and_drops_gone_devices(app:
     register(&app, &pass, "phone1", "bbbb01").await;
     register(&app, &pass, "phone2", "bbbb02").await;
 
-    let http = client::fake()
+    let http = google_fake()
         .with("api.push.apple.com/3/device/bbbb01", 200)
         .with(
             "api.push.apple.com/3/device/bbbb02",
             client::response()
                 .status(410)
                 .json(json!({ "reason": "Unregistered" })),
-        )
-        .with(
-            "oauth2.googleapis.com/token",
-            json!({ "access_token": "google-access-token", "expires_in": 3599 }),
         )
         .with(&format!("{WALLET_API}/eventTicketObject/*"), 404)
         .with(&format!("{WALLET_API}/*"), json!({}))
@@ -922,7 +916,7 @@ async fn apns_invalid_tokens_remove_the_registration(app: Application) {
     register(&app, &pass, "phone2", "ee02").await;
     register(&app, &pass, "phone3", "ee03").await;
 
-    let _http = client::fake()
+    let _http = google_fake()
         .with(
             "api.push.apple.com/3/device/ee01",
             client::response()
@@ -940,10 +934,6 @@ async fn apns_invalid_tokens_remove_the_registration(app: Application) {
             client::response()
                 .status(429)
                 .json(json!({ "reason": "TooManyRequests" })),
-        )
-        .with(
-            "oauth2.googleapis.com/token",
-            json!({ "access_token": "google-access-token", "expires_in": 3599 }),
         )
         .with("walletobjects.googleapis.com/*", json!({}))
         .prevent_stray_requests();

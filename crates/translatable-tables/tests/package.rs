@@ -1,5 +1,11 @@
 //! Integration tests: translatable models in a Laravel Rust application on in-memory SQLite.
 
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "fixtures and helpers fail the test on bad input"
+)]
+
 use std::sync::{Arc, Mutex};
 
 use laravel::db::{self, Builder, Direction};

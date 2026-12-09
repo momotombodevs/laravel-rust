@@ -19,8 +19,7 @@ pub async fn send_test_event(console: &mut Console) -> laravel::Result<u8> {
         return Ok(1);
     }
 
-    let client = sentry.clone();
-    let delivered = laravel::task::spawn_blocking(move || client.flush(FLUSH_TIMEOUT)).await?;
+    let delivered = laravel::task::spawn_blocking(move || sentry.flush(FLUSH_TIMEOUT)).await?;
     if !delivered {
         console.error(format!(
             "The test event {id} couldn't be delivered within {} seconds. Check the DSN and the network.",

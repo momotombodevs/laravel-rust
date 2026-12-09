@@ -1,12 +1,12 @@
 use laravel::http::{Request, header};
 use sentry::protocol::{self, Url};
 
-pub(crate) const FILTERED: &str = "[Filtered]";
+const FILTERED: &str = "[Filtered]";
 
 const MAX_HEADER_VALUE: usize = 2048;
 const MAX_QUERY: usize = 4096;
 
-pub(crate) const PERSONAL_HEADER_PARTS: [&str; 12] = [
+const PERSONAL_HEADER_PARTS: [&str; 12] = [
     "auth",
     "token",
     "secret",
@@ -21,7 +21,7 @@ pub(crate) const PERSONAL_HEADER_PARTS: [&str; 12] = [
     "credential",
 ];
 
-pub(crate) const CLIENT_ADDRESS_HEADERS: [&str; 6] = [
+const CLIENT_ADDRESS_HEADERS: [&str; 6] = [
     "x-forwarded-for",
     "x-real-ip",
     "forwarded",
@@ -32,7 +32,7 @@ pub(crate) const CLIENT_ADDRESS_HEADERS: [&str; 6] = [
 
 const MIN_TOKEN_SEGMENT: usize = 20;
 
-pub(crate) const SENSITIVE_QUERY_KEY_PARTS: [&str; 16] = [
+const SENSITIVE_QUERY_KEY_PARTS: [&str; 16] = [
     "password",
     "passwd",
     "pwd",
@@ -52,7 +52,7 @@ pub(crate) const SENSITIVE_QUERY_KEY_PARTS: [&str; 16] = [
 ];
 
 // Matched whole: an OAuth callback's `code` grants access, while a `zip_code` doesn't.
-pub(crate) const SENSITIVE_QUERY_KEYS: [&str; 2] = ["code", "otp"];
+const SENSITIVE_QUERY_KEYS: [&str; 2] = ["code", "otp"];
 
 pub(crate) fn request_data(request: &Request, send_default_pii: bool) -> protocol::Request {
     let query = request.uri().query().filter(|query| !query.is_empty());
@@ -139,14 +139,14 @@ fn looks_like_token(segment: &str) -> bool {
         && segment.bytes().any(|byte| byte.is_ascii_alphabetic())
 }
 
-pub(crate) fn is_personal_header(name: &str) -> bool {
+fn is_personal_header(name: &str) -> bool {
     let name = name.to_ascii_lowercase();
 
     CLIENT_ADDRESS_HEADERS.contains(&name.as_str())
         || PERSONAL_HEADER_PARTS.iter().any(|part| name.contains(part))
 }
 
-pub(crate) fn is_sensitive_query_key(key: &str) -> bool {
+fn is_sensitive_query_key(key: &str) -> bool {
     let key = key.to_ascii_lowercase().replace('-', "_");
 
     SENSITIVE_QUERY_KEYS.contains(&key.as_str())
@@ -155,7 +155,7 @@ pub(crate) fn is_sensitive_query_key(key: &str) -> bool {
             .any(|part| key.contains(part))
 }
 
-pub(crate) fn scrub_query(query: &str) -> String {
+fn scrub_query(query: &str) -> String {
     query
         .split('&')
         .map(|pair| match pair.split_once('=') {

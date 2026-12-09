@@ -4,7 +4,7 @@ use sentry::protocol::{self, Event, Exception, Frame, Level, Mechanism, Stacktra
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-pub(crate) const USER_ID_KEYS: [&str; 3] = ["user_id", "user.id", "auth.id"];
+const USER_ID_KEYS: [&str; 3] = ["user_id", "user.id", "auth.id"];
 pub(crate) const USER_EMAIL_KEY: &str = "sentry.user_email";
 pub(crate) const JOB_KEY: &str = "sentry.job";
 

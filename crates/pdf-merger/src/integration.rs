@@ -22,7 +22,7 @@ impl PdfMerger {
         pages: impl Into<Pages>,
     ) -> laravel::Result<Self> {
         let bytes = storage::disk(disk)?.get(path).await?;
-        Ok(self.add_named(format!("{disk}:{path}"), &bytes, None, pages.into())?)
+        Ok(self.add_named(format!("{disk}:{path}"), &bytes, None, &pages.into())?)
     }
 }
 
