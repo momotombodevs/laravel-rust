@@ -3,13 +3,11 @@ import starlight from '@astrojs/starlight';
 import { defineConfig } from 'astro/config';
 import packagePages from './src/integrations/package-pages.mjs';
 
-const site = 'https://momotombodevs.github.io';
-const base = '/laravel-rust';
+const site = 'https://laravel-rust.momotombo.dev';
 const repository = 'https://github.com/momotombodevs/laravel-rust';
 
 export default defineConfig({
 	site,
-	base,
 	trailingSlash: 'always',
 	integrations: [
 		packagePages({ repository }),
@@ -23,7 +21,7 @@ export default defineConfig({
 			lastUpdated: true,
 			customCss: ['./src/styles/theme.css'],
 			head: [
-				{ tag: 'meta', attrs: { property: 'og:image', content: `${site}${base}/og.png` } },
+				{ tag: 'meta', attrs: { property: 'og:image', content: `${site}/og.png` } },
 				{ tag: 'meta', attrs: { property: 'og:image:width', content: '1200' } },
 				{ tag: 'meta', attrs: { property: 'og:image:height', content: '630' } },
 				{ tag: 'meta', attrs: { property: 'og:image:alt', content: 'Laravel Rust Packages by Momotombo Devs' } },

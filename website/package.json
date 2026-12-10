@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "astro dev",
     "build": "astro build",
+    "deploy": "astro build && cf deploy ./dist",
     "preview": "astro preview",
     "test": "node --test \"src/**/*.test.mjs\"",
     "astro": "astro"
@@ -15,5 +16,8 @@
     "sharp": "^0.35.3",
     "smol-toml": "^1.9.1",
     "yaml": "^2.9.1"
+  },
+  "devDependencies": {
+    "cf": "^1.0.0"
   }
 }

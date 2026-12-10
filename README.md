@@ -1,6 +1,6 @@
 # Laravel Rust packages by Momotombo Devs
 
-Packages for [Laravel Rust](https://laravel.com/rust). Each crate lives in [`crates/`](crates) and is published on crates.io on its own, so you install only the ones you need. The documentation is at [momotombodevs.github.io/laravel-rust](https://momotombodevs.github.io/laravel-rust/).
+Packages for [Laravel Rust](https://laravel.com/rust). Each crate lives in [`crates/`](crates) and is published on crates.io on its own, so you install only the ones you need. The documentation is at [laravel-rust.momotombo.dev](https://laravel-rust.momotombo.dev/).
 
 > [!NOTE]
 > These packages are maintained by the community. They are not affiliated with, or endorsed by, Laravel.
