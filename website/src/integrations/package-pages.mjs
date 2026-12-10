@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { parse as parseToml } from 'smol-toml';
 import { parse, stringify } from 'yaml';
 
 const README_MARKER = '{{readme}}';
@@ -86,8 +87,10 @@ function renderPage({ dir, source, readme, manifest, lastUpdated, pageUrl, repos
 		throw new Error(`website/src/packages/${dir}.md must contain a ${README_MARKER} line where the README goes.`);
 	}
 
-	const crate = packageField(manifest, 'name', dir);
-	const version = packageField(manifest, 'version', dir);
+	const { name: crate, version } = parseToml(manifest).package ?? {};
+	if (typeof crate !== 'string' || typeof version !== 'string') {
+		throw new Error(`crates/${dir}/Cargo.toml needs \`name\` and \`version\` written out in its [package] section.`);
+	}
 	const crateUrl = `https://crates.io/crates/${crate}`;
 	const docsUrl = `https://docs.rs/${crate}`;
 	const sourceUrl = `${repository}/tree/main/crates/${dir}`;
@@ -147,15 +150,6 @@ function splitFrontmatter(source, path) {
 		);
 	}
 	return { frontmatter, body: match[2] };
-}
-
-function packageField(manifest, field, dir) {
-	const section = manifest.split(/^(?=\[)/m).find((chunk) => /^\[package\]\s*$/.test(chunk.split('\n')[0])) ?? '';
-	const match = section.match(new RegExp(`^${field}\\s*=\\s*"([^"]+)"`, 'm'));
-	if (!match) {
-		throw new Error(`crates/${dir}/Cargo.toml needs \`${field} = "..."\` written out in its [package] section.`);
-	}
-	return match[1];
 }
 
 function adaptReadme(readme, urls) {

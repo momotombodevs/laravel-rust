@@ -18,7 +18,7 @@ Write the lead and the answers from what the README and the code say. When the R
 ## Other pages
 
 - `src/content/docs/index.mdx`: the home page. Its package cards come from the generated pages.
-- `src/content/docs/getting-started.md`: installing, configuring and the compatibility table. Keep the table equal to the one in the root `README.md`.
+- `src/content/docs/getting-started.mdx`: installing and configuring. Its compatibility table is `src/components/Compatibility.astro`, computed from the workspace `Cargo.toml`, so it needs no edits; the build fails if a crate stops inheriting `rust-version` or `laravel-rust` from the workspace.
 
 ## Commands
 

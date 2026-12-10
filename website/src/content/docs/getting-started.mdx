@@ -5,6 +5,8 @@ sidebar:
   order: 1
 ---
 
+import Compatibility from '../../components/Compatibility.astro';
+
 Every package is a normal Rust crate for [Laravel Rust](https://laravel.com/rust). You add it to your application with Cargo, register its service provider when it has one, and configure it from your `.env` file.
 
 ## Install a package
@@ -57,9 +59,7 @@ Packages that store data, such as `laravel-authentication-log` and `laravel-tran
 
 ## Compatibility
 
-| Packages | Laravel Rust | Rust |
-| --- | --- | --- |
-| 0.1 | 0.2 | 1.99 or later |
+<Compatibility />
 
 Laravel Rust is in beta, and a new minor version may change its API. Each package's changelog is in its folder on [GitHub](https://github.com/momotombodevs/laravel-rust/tree/main/crates).
 
