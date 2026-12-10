@@ -1,0 +1,23 @@
+---
+import { root } from 'astro:config/server';
+import { readCompatibility } from '../compatibility.mjs';
+
+const { packages, laravelRust, rust } = readCompatibility(new URL('../', root));
+---
+
+<table>
+	<thead>
+		<tr>
+			<th>Packages</th>
+			<th>Laravel Rust</th>
+			<th>Rust</th>
+		</tr>
+	</thead>
+	<tbody>
+		<tr>
+			<td>{packages.join(', ')}</td>
+			<td>{laravelRust}</td>
+			<td>{rust} or later</td>
+		</tr>
+	</tbody>
+</table>

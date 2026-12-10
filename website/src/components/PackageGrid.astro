@@ -1,0 +1,17 @@
+---
+import { CardGrid, LinkCard } from '@astrojs/starlight/components';
+import { getCollection } from 'astro:content';
+
+const base = import.meta.env.BASE_URL.replace(/\/?$/, '/');
+const packages = (await getCollection('docs', ({ id }) => id.startsWith('packages/'))).sort(
+	(a, b) => (a.data.sidebar.order ?? 0) - (b.data.sidebar.order ?? 0),
+);
+---
+
+<CardGrid>
+	{
+		packages.map((entry) => (
+			<LinkCard title={entry.data.sidebar.label ?? entry.data.title} description={entry.data.description} href={`${base}${entry.id}/`} />
+		))
+	}
+</CardGrid>
