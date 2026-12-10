@@ -1,5 +1,5 @@
 ---
-title: Translate models with laravel-translatable-tables
+title: "Translate Laravel Rust models: laravel-translatable-tables"
 description: Multilingual Laravel Rust models with a translations table per model, fallback locales and eager loading. A port of astrotomic/laravel-translatable.
 order: 7
 ports: astrotomic/laravel-translatable

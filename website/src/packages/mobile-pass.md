@@ -1,5 +1,5 @@
 ---
-title: Apple Wallet and Google Wallet passes with laravel-mobile-pass
+title: "Wallet passes in Laravel Rust: laravel-mobile-pass"
 description: Issue Apple Wallet and Google Wallet tickets from Laravel Rust and push updates to every saved pass. Signed in pure Rust. A port of spatie/laravel-mobile-pass.
 order: 8
 ports: spatie/laravel-mobile-pass

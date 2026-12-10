@@ -1,5 +1,5 @@
 ---
-title: Profile requests with laravel-clockwork
+title: "Clockwork for Laravel Rust: laravel-clockwork"
 description: See each Laravel Rust request's SQL queries, logs and timing in the Clockwork browser extension for Chrome and Firefox. A Rust port of itsgoingd/clockwork.
 order: 6
 ports: itsgoingd/clockwork

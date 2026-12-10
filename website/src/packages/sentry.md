@@ -1,5 +1,5 @@
 ---
-title: Report errors to Sentry with sentry-laravel-rust
+title: "Sentry for Laravel Rust: sentry-laravel-rust"
 description: Send Laravel Rust errors, panics and failed jobs to Sentry with request and user context, personal data filtered, plus tracing. A port of sentry/sentry-laravel.
 order: 5
 ports: sentry/sentry-laravel

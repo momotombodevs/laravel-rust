@@ -1,5 +1,5 @@
 ---
-title: Minify HTML with laravel-page-speed
+title: "Minify HTML in Laravel Rust: laravel-page-speed"
 description: Middleware that minifies the HTML your Laravel Rust app sends, adds DNS prefetch and defers scripts. A port of renatomarinho/laravel-page-speed.
 order: 4
 ports: renatomarinho/laravel-page-speed

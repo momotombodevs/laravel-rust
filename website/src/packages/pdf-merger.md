@@ -1,5 +1,5 @@
 ---
-title: Merge PDF files with laravel-pdfmerger
+title: "Merge PDFs in Laravel Rust: laravel-pdfmerger"
 description: Merge PDF files in Laravel Rust, whole or selected pages, from paths, bytes or S3 disks. Pure Rust, no Ghostscript. A port of webklex/laravel-pdfmerger.
 order: 1
 ports: webklex/laravel-pdfmerger

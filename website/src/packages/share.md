@@ -1,5 +1,5 @@
 ---
-title: Social share links with laravel-share
+title: "Social share links in Laravel Rust: laravel-share"
 description: Build WhatsApp, Telegram, Facebook, X, LinkedIn, Reddit and email share links in Laravel Rust, as Inertia props or HTML. A port of jorenvanhocht/laravel-share.
 order: 2
 ports: jorenvanhocht/laravel-share

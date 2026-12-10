@@ -1,5 +1,5 @@
 ---
-title: Log sign-ins with laravel-authentication-log
+title: "Log sign-ins in Laravel Rust: laravel-authentication-log"
 description: Log sign-ins, failed sign-ins and sign-outs in Laravel Rust with IP and browser, and alert users to new devices. A port of rappasoft/laravel-authentication-log.
 order: 3
 ports: rappasoft/laravel-authentication-log
