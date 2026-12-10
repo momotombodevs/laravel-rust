@@ -9,6 +9,8 @@ import packagePages from './package-pages.mjs';
 
 const repository = 'https://github.com/momotombodevs/laravel-rust';
 
+const pageUrl = (dir) => `https://example.github.io/laravel-rust/packages/${dir}/`;
+
 let workspace;
 
 beforeEach(() => {
@@ -20,7 +22,7 @@ afterEach(() => {
 	rmSync(workspace, { recursive: true, force: true });
 });
 
-function addCrate(dir, { readme, manifest = `[package]\nname = "laravel-${dir}"\nversion = "0.3.1"\n` }) {
+function addCrate(dir, { readme, manifest = `[package]\nname = "laravel-${dir}"\nversion = "0.3.1"\nhomepage = "${pageUrl(dir)}"\n` }) {
 	mkdirSync(join(workspace, 'crates', dir), { recursive: true });
 	writeFileSync(join(workspace, 'crates', dir, 'README.md'), readme);
 	writeFileSync(join(workspace, 'crates', dir, 'Cargo.toml'), manifest);
@@ -200,7 +202,7 @@ test('renders a README with only a title and badges as the lead and FAQ', () => 
 test('reads the crate name and version from the [package] section', () => {
 	addCrate('demo', {
 		readme: '# laravel-demo\n\nText.\n',
-		manifest: '[[test]]\nname = "package"\nversion = "9.9.9"\n\n[package]\nname = "laravel-demo"\nversion = "1.2.3"\n\n[dependencies]\nname = "other"\n',
+		manifest: '[[test]]\nname = "package"\nversion = "9.9.9"\n\n[package]\nname = "laravel-demo"\nversion = "1.2.3"\nhomepage = "https://example.github.io/laravel-rust/packages/demo/"\n\n[dependencies]\nname = "other"\n',
 	});
 	addPage('demo', page);
 
@@ -266,4 +268,16 @@ test('watches every input so the dev server rebuilds on change', () => {
 	assert.ok(watched.some((file) => file.endsWith('/crates/demo/README.md')));
 	assert.ok(watched.some((file) => file.endsWith('/crates/demo/Cargo.toml')));
 	assert.ok(watched.some((file) => file.endsWith('/website/src/packages/demo.md')));
+});
+
+test('fails when a crate does not name its website page as its homepage', () => {
+	addCrate('demo', { readme: '# laravel-demo\n' });
+	addPage('demo', page);
+	addCrate('other', {
+		readme: '# laravel-other\n',
+		manifest: '[package]\nname = "laravel-other"\nversion = "0.1.0"\nhomepage = "https://github.com/someone/other"\n',
+	});
+	addPage('other', page);
+
+	assert.throws(build, /crates\/other\/Cargo\.toml needs `homepage = "https:\/\/example\.github\.io\/laravel-rust\/packages\/other\/"`/);
 });

@@ -9,7 +9,7 @@ A package page is never written by hand. `src/integrations/package-pages.mjs` bu
 - `src/packages/<directory>.md`: the website's own part. Its frontmatter holds the page `title` and meta `description` (at most 160 characters, or the build fails), the sidebar `order`, and `ports` and `portsUrl` for the PHP package it ports. Its body is a short lead about when to use the package, a `{{readme}}` line, and the "Frequently asked questions" section.
 - `../crates/<directory>/README.md` and `Cargo.toml`: the API documentation, the crate name and the version. The README's title and badges are dropped, GitHub alerts become Starlight asides, and relative links point to GitHub.
 
-The build fails when a crate has no `README.md` or no `src/packages/<directory>.md`, or a page has no crate. A new crate gets its page in the same change.
+The build fails when a crate has no `README.md` or no `src/packages/<directory>.md`, when its `Cargo.toml` `homepage` isn't its page's URL (crates.io links to the site from it), or when a page has no crate. A new crate gets its page in the same change.
 
 Relative links are rewritten outside code only, and only in the inline form `[text](path)`: a link with a title or a reference-style definition stays relative and breaks on the site.
 

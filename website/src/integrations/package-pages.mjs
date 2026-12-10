@@ -87,9 +87,12 @@ function renderPage({ dir, source, readme, manifest, lastUpdated, pageUrl, repos
 		throw new Error(`website/src/packages/${dir}.md must contain a ${README_MARKER} line where the README goes.`);
 	}
 
-	const { name: crate, version } = parseToml(manifest).package ?? {};
+	const { name: crate, version, homepage } = parseToml(manifest).package ?? {};
 	if (typeof crate !== 'string' || typeof version !== 'string') {
 		throw new Error(`crates/${dir}/Cargo.toml needs \`name\` and \`version\` written out in its [package] section.`);
+	}
+	if (homepage !== pageUrl) {
+		throw new Error(`crates/${dir}/Cargo.toml needs \`homepage = "${pageUrl}"\` in its [package] section, so crates.io links to the website.`);
 	}
 	const crateUrl = `https://crates.io/crates/${crate}`;
 	const docsUrl = `https://docs.rs/${crate}`;

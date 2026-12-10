@@ -2,7 +2,7 @@
 
 A Cargo workspace of Laravel Rust packages. Each package is a library crate in `crates/<name>/` that an application installs with `cargo add` and activates by adding its service provider in `src/app.rs`. The package guide is https://laravel.com/rust/docs/packages. The framework's docs for the exact version these crates use are in Cargo's registry at `~/.cargo/registry/src/*/laravel-rust-<version>/docs/`; read those instead of answering from memory, because the framework is young and changes between minor versions.
 
-Every crate inherits `edition`, `rust-version`, `license`, `authors` and `repository` from `[workspace.package]`, shared dependencies from `[workspace.dependencies]`, and the lints from `[workspace.lints]` (`missing_docs` included: document every public item). A new crate gets a row in the root `README.md` table and a page on the website: `website/src/packages/<directory>.md` (see `website/AGENTS.md`). The website renders each crate's `README.md`, so the README is the package's documentation in both places.
+Every crate inherits `edition`, `rust-version`, `license`, `authors` and `repository` from `[workspace.package]`, shared dependencies from `[workspace.dependencies]`, and the lints from `[workspace.lints]` (`missing_docs` included: document every public item). A new crate gets a row in the root `README.md` table and a page on the website: `website/src/packages/<directory>.md` (see `website/AGENTS.md`), and its `Cargo.toml` sets `homepage` to that page's URL, `https://laravel-rust.momotombo.dev/packages/<directory>/`. The website renders each crate's `README.md`, so the README is the package's documentation in both places.
 
 The layout below is `crates/pdf-merger/`; other crates follow the same shape.
 
