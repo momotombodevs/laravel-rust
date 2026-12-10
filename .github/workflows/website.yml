@@ -7,13 +7,9 @@ on:
       - "website/**"
       - "crates/*/README.md"
       - "crates/*/Cargo.toml"
+      - "Cargo.toml"
       - ".github/workflows/website.yml"
   pull_request:
-    paths:
-      - "website/**"
-      - "crates/*/README.md"
-      - "crates/*/Cargo.toml"
-      - ".github/workflows/website.yml"
   workflow_dispatch:
 
 concurrency:

@@ -29,4 +29,4 @@ npm test
 npm run build
 ```
 
-`npm test` covers the page generator, and `npm run build` validates every page's frontmatter and fails on a broken generator input. Run both. The site is deployed to GitHub Pages by `.github/workflows/website.yml` when `main` changes. `site` and `base` in `astro.config.mjs` set its address; the "All packages" link in `src/content/docs/404.md` repeats `base`, so change both.
+`npm test` covers the page generator, and `npm run build` validates every page's frontmatter and fails on a broken generator input. Run both. `.github/workflows/website.yml` runs both on every pull request, so its `Build` check can be required, and deploys to GitHub Pages when a push to `main` changes one of the site's inputs. A new input outside `website/` goes in that workflow's `push` paths. `site` and `base` in `astro.config.mjs` set its address; the "All packages" link in `src/content/docs/404.md` repeats `base`, so change both.
