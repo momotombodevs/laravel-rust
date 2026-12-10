@@ -1,0 +1,32 @@
+---
+title: Community packages for Laravel Rust
+description: Community packages for Laravel Rust by Momotombo Devs. Merge PDFs, report errors to Sentry, profile with Clockwork, log sign-ins and issue Wallet passes.
+template: splash
+hero:
+  tagline: Crates for Laravel Rust applications, ported from the Laravel packages you already use. Install one with cargo add, register its service provider, and configure it from your .env file.
+  image:
+    file: ../../assets/volcano.svg
+    alt: ''
+  actions:
+    - text: Get started
+      link: getting-started/
+      icon: right-arrow
+    - text: View on GitHub
+      link: https://github.com/momotombodevs/laravel-rust
+      icon: external
+      variant: minimal
+---
+
+import PackageGrid from '../../components/PackageGrid.astro';
+
+## Packages
+
+<PackageGrid />
+
+## What every package has in common
+
+- **One crate per package.** Each is published on crates.io on its own, so your application compiles only what it installs.
+- **Familiar from PHP.** Each package follows the Laravel package it ports, and its "Coming from PHP" table maps the original methods to their Rust names.
+- **Configured from the environment.** Settings are read from prefixed variables such as `PDF_MERGER_*` or `SENTRY_*`, and can be overridden in `src/app.rs`.
+- **Tested like an application uses them.** The tests send HTTP requests, run console commands and resolve services against a real test application.
+- **MIT licensed.** Community packages by [Momotombo Devs](https://github.com/momotombodevs), not affiliated with or endorsed by Laravel.

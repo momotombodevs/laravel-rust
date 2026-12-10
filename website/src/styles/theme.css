@@ -1,0 +1,11 @@
+:root {
+	--sl-color-accent-low: hsl(14, 55%, 17%);
+	--sl-color-accent: hsl(14, 88%, 56%);
+	--sl-color-accent-high: hsl(22, 100%, 86%);
+}
+
+:root[data-theme='light'] {
+	--sl-color-accent-high: hsl(12, 80%, 26%);
+	--sl-color-accent: hsl(12, 85%, 40%);
+	--sl-color-accent-low: hsl(20, 90%, 91%);
+}

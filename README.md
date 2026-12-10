@@ -1,6 +1,6 @@
 # Laravel Rust packages by Momotombo Devs
 
-Packages for [Laravel Rust](https://laravel.com/rust). Each crate lives in [`crates/`](crates) and is published on crates.io on its own, so you install only the ones you need.
+Packages for [Laravel Rust](https://laravel.com/rust). Each crate lives in [`crates/`](crates) and is published on crates.io on its own, so you install only the ones you need. The documentation is at [momotombodevs.github.io/laravel-rust](https://momotombodevs.github.io/laravel-rust/).
 
 > [!NOTE]
 > These packages are maintained by the community. They are not affiliated with, or endorsed by, Laravel.
@@ -49,7 +49,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
 
-A new package goes in `crates/<name>/`, inherits the workspace's package fields, dependencies and lints, and gets a row in the table above.
+A new package goes in `crates/<name>/`, inherits the workspace's package fields, dependencies and lints, and gets a row in the table above and a page in [`website/`](website), which builds the documentation site from each crate's README.
 
 ## Releasing
 
