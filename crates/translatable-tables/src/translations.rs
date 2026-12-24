@@ -1,4 +1,4 @@
-use laravel::db::{self, Condition, Expr, IntoExpr, Values};
+use laravel::db::{self, Condition, Driver, Expr, IntoExpr, Values};
 use laravel::model::{KeySource, Model, ModelKey};
 
 use crate::columns::{TranslationColumns, key_of};
@@ -110,9 +110,17 @@ pub(crate) async fn save_translations<M: Translatable>(
                 let stored = connection.table(columns.table()).filter(locale_row.stored);
                 // An upsert alone can't update some attributes of a stored row: PostgreSQL and
                 // SQLite check NOT NULL on the row it would insert before they detect the conflict.
-                if stored.exists().await? {
+                let is_stored = if connection.driver() == Driver::Sqlite {
+                    // A SQLite transaction that reads first fails with "database is locked" when
+                    // another one writes before it does. One that writes first waits its turn.
+                    stored.update(locale_row.changes).await? > 0
+                } else if stored.exists().await? {
                     stored.update(locale_row.changes).await?;
+                    true
                 } else {
+                    false
+                };
+                if !is_stored {
                     connection
                         .table(columns.table())
                         .upsert(
