@@ -553,6 +553,24 @@ async fn the_extension_logs_in_with_the_password_and_reads_with_the_token(app: A
         .assert_json(json!({ "id": id }));
 }
 
+#[laravel::test(app = with_password)]
+async fn a_token_the_application_did_not_issue_is_refused(app: Application) {
+    local_disk();
+    let id = clockwork_id_of(&app, "/users").await;
+
+    // A bcrypt hash of the right password, which anyone who guesses it could make.
+    for forged in [
+        "$2y$04$sKFtVPp8j3Vf.ZynuphXP.oIBDaabXP7z1ehvkAm9SJIUnfOFDDPm",
+        "hunter2",
+        "",
+    ] {
+        app.get(format!("/__clockwork/{id}"))
+            .header("x-clockwork-auth", forged)
+            .await
+            .assert_forbidden();
+    }
+}
+
 #[laravel::test(app = create)]
 async fn without_a_password_there_is_no_login_route(app: Application) {
     app.post("/__clockwork/auth")
