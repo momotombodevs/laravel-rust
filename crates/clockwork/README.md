@@ -129,7 +129,7 @@ What the PHP package does and this one doesn't is in the next section.
 
 ## Limitations
 
-What 0.1 does not do yet:
+What 0.2 does not do yet:
 
 - **No web UI at `/clockwork`.** Use the browser extension. `clockwork-app` is MIT-licensed, so embedding its built assets is possible in a later version.
 - **Only HTTP requests.** Console commands, queued jobs and tests are not recorded.
@@ -139,7 +139,7 @@ What 0.1 does not do yet:
 
 ## Compatibility
 
-- Laravel Rust 0.2
+- Laravel Rust 0.5. Version 0.1 of this package works with Laravel Rust 0.2
 - Rust 1.99 or later
 
 ## Testing

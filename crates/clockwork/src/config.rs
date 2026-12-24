@@ -15,6 +15,7 @@ const DEVELOPMENT_NAMES: [&str; 4] = ["local", "testing", "development", "dev"];
 /// Applications can override any field in their `with_config` callback:
 /// `config.section_mut::<ClockworkConfig>().enable = Some(false);`
 #[derive(Clone, Section)]
+#[non_exhaustive]
 pub struct ClockworkConfig {
     /// Whether requests are recorded and served to the extension. Unset, it follows `APP_DEBUG`
     /// when `APP_ENV` is `local`, `testing`, `development` or `dev`, and is off elsewhere.

@@ -1,6 +1,6 @@
 [package]
 name = "laravel-clockwork"
-version = "0.1.1"
+version = "0.2.0"
 description = "Clockwork for Laravel Rust: records each request's timing, database queries and logs, and shows them in the Clockwork browser extension. Rust port of itsgoingd/clockwork. Community package, not affiliated with Laravel."
 readme = "README.md"
 keywords = ["laravel", "laravel-rust", "clockwork", "debugging", "profiling"]
