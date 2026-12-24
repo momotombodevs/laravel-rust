@@ -209,6 +209,30 @@ async fn a_new_device_is_notified_but_not_the_first_login_or_a_known_device(app:
 }
 
 #[laravel::test(app = create)]
+async fn a_browser_update_is_the_same_device(app: Application) {
+    let notifications = notification::fake();
+
+    for (before, after) in [
+        (LAPTOP, LAPTOP.replace("133.0", "134.0.1")),
+        (
+            PHONE,
+            PHONE.replace("18_0", "18_1").replace("605.1", "605.2"),
+        ),
+    ] {
+        sign_in(&app, 7, OFFICE, before).await;
+        let sent = notifications.sent::<NewDevice>().len();
+
+        sign_in(&app, 7, OFFICE, &after).await;
+        assert_eq!(notifications.sent::<NewDevice>().len(), sent, "{after}");
+
+        post_from(&app, "/logout/7", OFFICE, before).await;
+        let latest = AuthenticationLog::for_user(7, 1).await.unwrap().remove(0);
+        assert_eq!(latest.user_agent, after);
+        assert!(latest.logout_at.is_some(), "{after}");
+    }
+}
+
+#[laravel::test(app = create)]
 async fn another_ip_address_with_a_known_browser_is_a_new_device(app: Application) {
     let notifications = notification::fake();
 

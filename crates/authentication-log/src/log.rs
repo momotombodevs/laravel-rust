@@ -5,7 +5,7 @@ use laravel::notification::{self, Notification};
 use laravel::time::{Span, Timestamp, ZonedDateTime};
 
 use crate::config::AuthenticationLogConfig;
-use crate::device::Device;
+use crate::device::{Device, is_same_browser};
 use crate::entry::{AuthenticationLogEntry, TABLE};
 use crate::error::AuthenticationLogError;
 use crate::notifications::{AuthenticationLogRecipients, FailedLogin, NewDevice, Recipient};
@@ -47,7 +47,7 @@ impl AuthenticationLog {
     ///
     /// When the user has signed in before, but never from this IP address and browser, the
     /// user is sent a [`NewDevice`] notification, unless `AUTHENTICATION_LOG_NOTIFY_NEW_DEVICE`
-    /// is off. A notification that fails is reported, not returned, so the sign-in still
+    /// is off. An update of the browser or its system isn't a new device. A notification that fails is reported, not returned, so the sign-in still
     /// succeeds.
     ///
     /// # Errors
@@ -120,7 +120,7 @@ impl AuthenticationLog {
     }
 
     /// Record that the user signed out: set `logout_at` on the user's latest successful sign-in
-    /// from this request's IP address and browser that is still open.
+    /// from this request's IP address and browser, whatever its version, that is still open.
     ///
     /// When no such sign-in is open, it changes nothing.
     ///
@@ -130,22 +130,24 @@ impl AuthenticationLog {
     pub async fn logout(request: &Request, user_id: i64) -> laravel::Result<()> {
         let device = Device::of(request);
 
-        let open = db::table(TABLE)
+        let open: Vec<AuthenticationLogEntry> = db::table(TABLE)
             .filter(
                 col("user_id").eq(user_id)
                     & col("ip_address").eq(device.ip_address)
-                    & col("user_agent").eq(device.user_agent.as_str())
                     & col("login_successful").eq(true)
                     & col("logout_at").is_null(),
             )
             .order_by(col("login_at").desc())
             .order_by(col("id").desc())
-            .value::<i64>("id")
+            .get()
             .await?;
+        let latest = open
+            .iter()
+            .find(|entry| is_same_browser(&entry.user_agent, &device.user_agent));
 
-        if let Some(id) = open {
+        if let Some(AuthenticationLogEntry { id, .. }) = latest {
             db::table(TABLE)
-                .filter(col("id").eq(id) & col("logout_at").is_null())
+                .filter(col("id").eq(*id) & col("logout_at").is_null())
                 .update(values! { logout_at: laravel::now().timestamp() })
                 .await?;
         }
@@ -239,15 +241,15 @@ async fn is_new_device(user_id: i64, device: &Device) -> laravel::Result<bool> {
         return Ok(false);
     }
 
-    let seen = successful
-        .filter(
-            col("ip_address").eq(device.ip_address)
-                & col("user_agent").eq(device.user_agent.as_str()),
-        )
-        .exists()
+    let seen: Vec<String> = successful
+        .filter(col("ip_address").eq(device.ip_address))
+        .distinct()
+        .pluck("user_agent")
         .await?;
 
-    Ok(!seen)
+    Ok(!seen
+        .iter()
+        .any(|user_agent| is_same_browser(user_agent, &device.user_agent)))
 }
 
 async fn record(

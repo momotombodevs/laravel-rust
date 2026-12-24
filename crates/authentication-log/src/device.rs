@@ -24,6 +24,39 @@ impl Device {
     }
 }
 
+/// Whether two stored user agents are of the same browser on the same system, whatever their
+/// versions, so an update isn't a new device.
+pub(crate) fn is_same_browser(one: &str, other: &str) -> bool {
+    without_versions(one) == without_versions(other)
+}
+
+/// The user agent without what an update changes: whatever follows a slash, as in `Firefox/133.0`
+/// or `Mobile/15E148`, and the numbers after `rv:` and the name of a system.
+fn without_versions(user_agent: &str) -> String {
+    let mut kept = String::with_capacity(user_agent.len());
+    let mut characters = user_agent.chars();
+
+    while let Some(character) = characters.next() {
+        let is_version = kept.ends_with('/')
+            || character.is_ascii_digit()
+                && ["rv:", " OS ", " OS X ", "Android "]
+                    .iter()
+                    .any(|name| kept.ends_with(name));
+
+        if is_version && !ends_version(character) {
+            kept.extend(characters.by_ref().find(|next| ends_version(*next)));
+        } else {
+            kept.push(character);
+        }
+    }
+
+    kept
+}
+
+const fn ends_version(character: char) -> bool {
+    matches!(character, ' ' | ';' | ')' | ',')
+}
+
 fn sanitize_user_agent(raw: &str) -> String {
     raw.chars()
         .filter(|character| !character.is_control())
@@ -36,6 +69,54 @@ fn sanitize_user_agent(raw: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const CHROME: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 \
+        (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+    const EDGE: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 \
+        (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.2903.86";
+    const FIREFOX: &str = "Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0";
+    const IPHONE: &str = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) \
+        AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1";
+    const PIXEL: &str = "Mozilla/5.0 (Linux; Android 14; Pixel 8 Build/AP2A.240805.005) \
+        AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.81 Mobile Safari/537.36";
+
+    #[test]
+    fn an_update_keeps_the_browser_the_same() {
+        for (before, changes) in [
+            (CHROME, &[("131.0.0.0", "132.0.0.0")][..]),
+            (EDGE, &[("131.0", "132.0")]),
+            (FIREFOX, &[("133.0", "134.0")]),
+            (
+                IPHONE,
+                &[("18_1", "18_1_1"), ("18.1", "18.1.1"), ("15E148", "15F1")],
+            ),
+            (
+                PIXEL,
+                &[("Android 14", "Android 15"), ("AP2A.240805.005", "AP3A.1")],
+            ),
+        ] {
+            let after = changes.iter().fold(before.to_owned(), |agent, (old, new)| {
+                agent.replace(old, new)
+            });
+
+            assert_ne!(before, after);
+            assert!(is_same_browser(before, &after), "{after}");
+        }
+    }
+
+    #[test]
+    fn other_browsers_and_models_are_not_the_same() {
+        let agents = [CHROME, EDGE, FIREFOX, IPHONE, PIXEL, "", "Bot/1.0"];
+        for (index, one) in agents.iter().enumerate() {
+            for other in &agents[index + 1..] {
+                assert!(!is_same_browser(one, other), "{one} and {other}");
+            }
+        }
+        assert!(!is_same_browser(
+            PIXEL,
+            &PIXEL.replace("Pixel 8", "Pixel 9")
+        ));
+    }
 
     #[test]
     fn keeps_an_ordinary_user_agent() {
