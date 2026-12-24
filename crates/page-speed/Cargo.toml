@@ -1,6 +1,6 @@
 [package]
 name = "laravel-page-speed"
-version = "0.1.0"
+version = "0.1.1"
 description = "Middleware that shrinks the HTML a Laravel Rust application sends: collapse whitespace, remove comments, elide attributes and quotes, trim URLs, prefetch DNS and defer JavaScript. Rust port of renatomarinho/laravel-page-speed. Community package, not affiliated with Laravel."
 readme = "README.md"
 keywords = ["laravel", "laravel-rust", "html", "minify", "middleware"]

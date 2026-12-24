@@ -4,8 +4,9 @@ mod tokens;
 use std::collections::HashSet;
 
 use self::elements::{
-    declares_dns_prefetch, has_default_value, is_block, is_boolean_attribute, is_custom,
-    is_foreign, is_url_attribute, keeps_contents, link_loads_resource, runs_as_classic_script,
+    belongs_in_head, declares_dns_prefetch, has_default_value, is_block, is_boolean_attribute,
+    is_custom, is_foreign, is_url_attribute, is_void, keeps_contents, link_loads_resource,
+    runs_as_classic_script, shows_whitespace,
 };
 use self::tokens::{Attribute, Kind, Markup, StartTag};
 
@@ -94,7 +95,7 @@ pub(crate) fn optimize(
     let mut rewriter = Rewriter {
         html,
         optimizations,
-        trims_urls: optimizations.trim_urls && page.secure,
+        trims_urls: optimizations.trim_urls && page.secure && !has_insecure_base(&markup),
         prefetch,
         out: Vec::with_capacity(html.len()),
         text: Vec::new(),
@@ -237,11 +238,14 @@ impl<'a> Rewriter<'a> {
                     self.out.push(b'>');
                 }
             }
-            b"body" => self.in_head = false,
+            // The end tag of `head` is optional: whatever can't be in it closes it.
+            name if !belongs_in_head(name) => self.in_head = false,
             _ => {}
         }
         let closes_itself = is_foreign(&tag.name) && tag.self_closing;
-        if keeps_contents(&tag.name) && !closes_itself {
+        let shows_whitespace =
+            self.optimizations.collapse_whitespace && !is_void(&tag.name) && shows_whitespace(tag);
+        if (keeps_contents(&tag.name) || shows_whitespace) && !closes_itself {
             self.verbatim = Some(Verbatim::Element {
                 name: tag.name.clone(),
                 depth: 1,
@@ -271,9 +275,10 @@ impl<'a> Rewriter<'a> {
     fn flush_text(&mut self, after_text: Side) {
         self.text_ends_mid_markup = false;
         let whitespace_only = self.text.iter().all(u8::is_ascii_whitespace);
+        self.in_head &= whitespace_only;
         if !self.optimizations.collapse_whitespace {
             self.out.extend_from_slice(&self.text);
-        } else if !(self.in_head && whitespace_only) {
+        } else if !self.in_head {
             let mut text = self.text.as_slice();
             if self.before_text == Side::Block {
                 text = text.trim_ascii_start();
@@ -419,14 +424,15 @@ fn can_unquote(value: &[u8]) -> bool {
 }
 
 /// IE conditional comments and the markers that frameworks hydrate from (React's `<!--$-->` and
-/// `<!-- -->`, Vue's `<!--[-->` and `<!---->`, Knockout's `<!-- ko -->`) are part of how the page
-/// works, so only comments with words in them are removed.
+/// `<!-- -->`, Vue's `<!--[-->`, `<!---->` and `<!--teleport start-->`, Knockout's `<!-- ko -->`)
+/// are part of how the page works, so only other comments with words in them are removed.
 fn is_removable_comment(comment: &[u8]) -> bool {
     let trimmed = comment.trim_ascii();
     let is_conditional = trimmed.starts_with(b"[if") || is_conditional_end(comment);
     let is_marker = trimmed.is_empty() || !comment.iter().any(u8::is_ascii_whitespace);
     let is_knockout = trimmed.starts_with(b"ko ") || trimmed == b"/ko";
-    !(is_conditional || is_marker || is_knockout)
+    let is_teleport = comment.starts_with(b"teleport ");
+    !(is_conditional || is_marker || is_knockout || is_teleport)
 }
 
 fn is_conditional_end(comment: &[u8]) -> bool {
@@ -436,6 +442,19 @@ fn is_conditional_end(comment: &[u8]) -> bool {
 /// `<!--[if !IE]><!-->` starts markup that every browser but old IE shows, up to `<!--<![endif]-->`.
 fn opens_revealed_conditional(comment: &[u8]) -> bool {
     comment.starts_with(b"[if") && comment.ends_with(b"<!")
+}
+
+/// Whether `//host` may mean `http://host`, because the page's URLs are relative to a `<base>` that
+/// isn't HTTPS.
+fn has_insecure_base(markup: &[Markup]) -> bool {
+    markup.iter().any(|item| match &item.kind {
+        Kind::StartTag(tag) if tag.name == b"base" => {
+            tag.decoded_value(b"href").is_some_and(|href| {
+                href.contains(&b':') && strip_prefix_ignoring_case(href, b"https:").is_none()
+            })
+        }
+        _ => false,
+    })
 }
 
 fn hosts_to_prefetch(markup: &[Markup], own_host: &str) -> Vec<String> {
@@ -584,6 +603,85 @@ mod tests {
             run(Optimizations::REMOVE_COMMENTS, html),
             "<p>ab</p><!--[if IE]><p>old</p><![endif]--><!--$--><!-- --><!--[--><!----><!-- ko if: x --><!-- /ko --><!--x-->"
         );
+    }
+
+    #[test]
+    fn keeps_the_markers_of_vue_teleports() {
+        let html = "<!--teleport start--><p>a</p><!--teleport end--><!--teleport start anchor--><!--teleport anchor-->";
+
+        assert_eq!(run(Optimizations::REMOVE_COMMENTS, html), html);
+    }
+
+    #[test]
+    fn copies_elements_that_show_their_whitespace() {
+        for attribute in [
+            "class=\"mt-2 whitespace-pre-line\"",
+            "class=\"md:whitespace-pre-wrap\"",
+            "class=\"!whitespace-pre\"",
+            "class=\"whitespace-break-spaces\"",
+            "style=\"color: red; White-Space : PRE-wrap\"",
+            "style=\"white-space:break-spaces\"",
+            "style=\"white-space-collapse: preserve\"",
+        ] {
+            let html = format!("<div {attribute}>  a\n  <div> b  c </div>\n</div>");
+
+            assert_eq!(
+                run(
+                    Optimizations::COLLAPSE_WHITESPACE,
+                    &format!("{html}\n<p>  d  </p>")
+                ),
+                format!("{html}<p>d</p>"),
+            );
+        }
+    }
+
+    #[test]
+    fn collapses_whitespace_where_no_style_or_class_shows_it() {
+        let html = "<p class=\"whitespace-nowrap prefix\" style=\"white-space: nowrap; content: 'pre'\">  a  b  </p><br class=whitespace-pre-line><p>  c  </p>";
+
+        assert_eq!(
+            run(Optimizations::COLLAPSE_WHITESPACE, html),
+            "<p class=\"whitespace-nowrap prefix\" style=\"white-space: nowrap; content: 'pre'\">a b</p><br class=whitespace-pre-line><p>c</p>"
+        );
+    }
+
+    #[test]
+    fn whitespace_matters_from_the_first_tag_or_text_that_ends_an_unclosed_head() {
+        for (html, optimized) in [
+            (
+                "<head>\n<title>T</title>\n<b>a</b> <i>b</i>",
+                "<head><title>T</title><b>a</b> <i>b</i>",
+            ),
+            (
+                "<head><title>T</title>Hi <b>a</b> <i>b</i>",
+                "<head><title>T</title>Hi <b>a</b> <i>b</i>",
+            ),
+        ] {
+            assert_eq!(run(Optimizations::COLLAPSE_WHITESPACE, html), optimized);
+        }
+    }
+
+    #[test]
+    fn keeps_https_in_urls_when_the_base_is_not_https() {
+        for base in [
+            "http://example.com/",
+            " HTTP://example.com/",
+            "ht\ntp://example.com/",
+        ] {
+            let html = format!("<base href=\"{base}\"><a href=\"https://example.org/x\">x</a>");
+
+            assert_eq!(run_on(HTTPS, Optimizations::TRIM_URLS, &html), html);
+        }
+        for base in ["/shop/", "//example.com/"] {
+            assert_eq!(
+                run_on(
+                    HTTPS,
+                    Optimizations::TRIM_URLS,
+                    &format!("<base href=\"{base}\"><a href=\"https://example.org/x\">x</a>")
+                ),
+                format!("<base href=\"{base}\"><a href=\"//example.org/x\">x</a>")
+            );
+        }
     }
 
     #[test]

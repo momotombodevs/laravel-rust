@@ -148,6 +148,19 @@ fn configure() -> ApplicationBuilder {
                     })
                     .middleware(page_speed);
                 route
+                    .get("/download", async || {
+                        html(PAGE).with_header(
+                            "content-disposition",
+                            "Attachment; filename=\"orders.html\"",
+                        )
+                    })
+                    .middleware(page_speed);
+                route
+                    .get("/inline", async || {
+                        html(PAGE).with_header("content-disposition", "inline")
+                    })
+                    .middleware(page_speed);
+                route
                     .get("/unoptimizable", async || {
                         Response::new(unoptimizable_page())
                             .with_header("content-type", "text/html; charset=utf-8")
@@ -177,6 +190,12 @@ fn unoptimizable_page() -> String {
 #[laravel::test(app = create)]
 async fn no_transform_responses_are_left_alone(app: Application) {
     assert_eq!(app.get("/no-transform").await.text(), PAGE);
+}
+
+#[laravel::test(app = create)]
+async fn downloads_are_left_alone(app: Application) {
+    assert_eq!(app.get("/download").await.text(), PAGE);
+    assert_ne!(app.get("/inline").await.text(), PAGE);
 }
 
 #[laravel::test(app = create)]

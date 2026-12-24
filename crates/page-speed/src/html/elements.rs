@@ -20,6 +20,68 @@ pub(super) fn keeps_contents(name: &[u8]) -> bool {
     )
 }
 
+/// Whether the element's own class or style makes the browser show its whitespace. The classes are
+/// Tailwind's, with any variant: `md:whitespace-pre-line`.
+pub(super) fn shows_whitespace(tag: &StartTag) -> bool {
+    let has_class = tag
+        .decoded_value(b"class")
+        .unwrap_or_default()
+        .split(u8::is_ascii_whitespace)
+        .filter_map(|class| class.rsplit(|byte| *byte == b':').next())
+        .map(|class| class.strip_prefix(b"!").unwrap_or(class))
+        .any(|class| {
+            class.starts_with(b"whitespace-pre") || class.starts_with(b"whitespace-break-spaces")
+        });
+    let style = tag
+        .decoded_value(b"style")
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    has_class
+        || style.split(|byte| *byte == b';').any(|declaration| {
+            let mut parts = declaration.splitn(2, |byte| *byte == b':');
+            let property = parts.next().unwrap_or_default().trim_ascii();
+            let value = parts.next().unwrap_or_default().trim_ascii();
+            matches!(property, b"white-space" | b"white-space-collapse")
+                && (value.starts_with(b"pre") || value.starts_with(b"break-spaces"))
+        })
+}
+
+pub(super) fn is_void(name: &[u8]) -> bool {
+    matches!(
+        name,
+        b"area"
+            | b"base"
+            | b"br"
+            | b"col"
+            | b"embed"
+            | b"hr"
+            | b"img"
+            | b"input"
+            | b"link"
+            | b"meta"
+            | b"source"
+            | b"track"
+            | b"wbr"
+    )
+}
+
+pub(super) fn belongs_in_head(name: &[u8]) -> bool {
+    matches!(
+        name,
+        b"base"
+            | b"basefont"
+            | b"bgsound"
+            | b"link"
+            | b"meta"
+            | b"noframes"
+            | b"noscript"
+            | b"script"
+            | b"style"
+            | b"template"
+            | b"title"
+    )
+}
+
 pub(super) fn is_foreign(name: &[u8]) -> bool {
     matches!(name, b"svg" | b"math")
 }
