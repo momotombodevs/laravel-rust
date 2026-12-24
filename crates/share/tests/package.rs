@@ -155,6 +155,14 @@ async fn current_page_leaves_out_a_query_that_makes_the_url_too_long(app: Applic
     assert!(url.ends_with("%2Fevents%2Fabc123"), "{url}");
 }
 
+#[test]
+fn twitter_the_name_of_the_php_package_is_x() {
+    assert_eq!("Twitter".parse::<Network>().unwrap(), Network::X);
+
+    let networks: Networks = "twitter,x,whatsapp".parse().unwrap();
+    assert_eq!(networks.to_string(), "x,whatsapp");
+}
+
 #[laravel::test(app = create)]
 async fn share_links_renders_the_networks_a_view_names(app: Application) {
     app.get("/views/picked")
