@@ -39,12 +39,14 @@ use rsa::signature::Verifier;
 use serde_json::{Value, json};
 use sha1::Sha1;
 use sha2::{Digest, Sha256};
-use x509_cert::Certificate;
-use x509_cert::builder::{Builder, CertificateBuilder, profile};
+use x509_cert::builder::profile::BuilderProfile;
+use x509_cert::builder::{Builder, CertificateBuilder};
+use x509_cert::ext::Extension;
 use x509_cert::name::Name;
 use x509_cert::serial_number::SerialNumber;
-use x509_cert::spki::SubjectPublicKeyInfoOwned;
+use x509_cert::spki::{SubjectPublicKeyInfoOwned, SubjectPublicKeyInfoRef};
 use x509_cert::time::Validity;
+use x509_cert::{Certificate, TbsCertificate};
 
 const PASS_TYPE_ID: &str = "pass.com.example.tickets";
 const ISSUER_ID: &str = "3388000000012345678";
@@ -55,10 +57,33 @@ const WALLET_API: &str = "https://walletobjects.googleapis.com/walletobjects/v1"
 
 struct TestCredentials {
     pass_certificate_p12: String,
+    pass_certificate_p12_without_uid: String,
     pass_certificate_der: Vec<u8>,
     wwdr_pem: String,
     service_account_json: String,
     public_key_pem: String,
+}
+
+/// A certificate with any subject: the profiles of `x509-cert` refuse the `UID` that Apple's have.
+struct SelfSigned(Name);
+
+impl BuilderProfile for SelfSigned {
+    fn get_issuer(&self, subject: &Name) -> Name {
+        subject.clone()
+    }
+
+    fn get_subject(&self) -> Name {
+        self.0.clone()
+    }
+
+    fn build_extensions(
+        &self,
+        _: SubjectPublicKeyInfoRef<'_>,
+        _: SubjectPublicKeyInfoRef<'_>,
+        _: &TbsCertificate,
+    ) -> x509_cert::builder::Result<Vec<Extension>> {
+        Ok(Vec::new())
+    }
 }
 
 static CREDENTIALS: LazyLock<TestCredentials> = LazyLock::new(|| {
@@ -67,9 +92,8 @@ static CREDENTIALS: LazyLock<TestCredentials> = LazyLock::new(|| {
     let public_key = key.to_public_key();
 
     let certificate = |subject: &str, serial: u32| -> Certificate {
-        let profile = profile::cabf::Root::new(false, Name::from_str(subject).unwrap()).unwrap();
         CertificateBuilder::new(
-            profile,
+            SelfSigned(Name::from_str(subject).unwrap()),
             SerialNumber::from(serial),
             Validity::from_now(Duration::from_secs(3600)).unwrap(),
             SubjectPublicKeyInfoOwned::from_key(&public_key).unwrap(),
@@ -79,27 +103,31 @@ static CREDENTIALS: LazyLock<TestCredentials> = LazyLock::new(|| {
         .unwrap()
     };
     let pass_certificate = certificate(
-        "CN=Pass Type ID: pass.com.example.tickets,O=Example Tickets,C=NI",
+        "UID=pass.com.example.tickets,CN=Pass Type ID: pass.com.example.tickets,O=Example Tickets,C=NI",
         7,
     );
+    let without_uid = certificate("CN=Self-signed,O=Example Tickets,C=NI", 9);
     let wwdr = certificate("CN=Test WWDR Intermediate,O=Test Only,C=US", 8);
 
     let pkcs8 = key.to_pkcs8_der().unwrap();
     let pass_certificate_der = pass_certificate.to_der().unwrap();
-    let mut store = KeyStore::new();
-    store.add_entry(
-        "pass",
-        KeyStoreEntry::PrivateKeyChain(PrivateKeyChain::new(
-            LocalKeyId(vec![1]),
-            p12_keystore::PrivateKey::from_der(pkcs8.as_bytes()).unwrap(),
-            [p12_keystore::Certificate::from_der(&pass_certificate_der).unwrap()],
-        )),
-    );
-    let p12 = store.writer(P12_PASSWORD).write().unwrap();
+    let p12 = |certificate_der: &[u8]| {
+        let mut store = KeyStore::new();
+        store.add_entry(
+            "pass",
+            KeyStoreEntry::PrivateKeyChain(PrivateKeyChain::new(
+                LocalKeyId(vec![1]),
+                p12_keystore::PrivateKey::from_der(pkcs8.as_bytes()).unwrap(),
+                [p12_keystore::Certificate::from_der(certificate_der).unwrap()],
+            )),
+        );
+        STANDARD.encode(store.writer(P12_PASSWORD).write().unwrap())
+    };
 
     let private_key_pem = key.to_pkcs8_pem(LineEnding::LF).unwrap();
     TestCredentials {
-        pass_certificate_p12: STANDARD.encode(p12),
+        pass_certificate_p12: p12(&pass_certificate_der),
+        pass_certificate_p12_without_uid: p12(&without_uid.to_der().unwrap()),
         pass_certificate_der,
         wwdr_pem: wwdr.to_pem(LineEnding::LF).unwrap(),
         service_account_json: json!({
@@ -146,6 +174,10 @@ async fn google_wallet(Params(serial): Params<String>) -> laravel::Result<Redire
 }
 
 fn base() -> ApplicationBuilder {
+    base_without_database().refresh_database()
+}
+
+fn base_without_database() -> ApplicationBuilder {
     Application::configure()
         .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_providers(|providers| {
@@ -164,7 +196,6 @@ fn base() -> ApplicationBuilder {
             ("APP_NAME", "Example Tickets"),
             ("APP_URL", "https://tickets.example.com"),
         ])
-        .refresh_database()
 }
 
 fn configure() -> ApplicationBuilder {
@@ -193,6 +224,18 @@ fn create() -> Application {
     configure().create()
 }
 
+/// `refresh_database` runs the whole test on one connection. Here the writes come from several.
+fn create_on_a_sqlite_file() -> Application {
+    let path = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("mobile-pass.sqlite");
+    let _ = std::fs::remove_file(&path);
+    base_without_database()
+        .with_env(
+            "DATABASE_URL",
+            format!("sqlite://{}?mode=rwc", path.display()),
+        )
+        .create()
+}
+
 fn create_unconfigured() -> Application {
     base().create()
 }
@@ -215,6 +258,21 @@ fn create_with_many_google_origins() -> Application {
 fn create_with_two_requests_per_minute() -> Application {
     configure()
         .with_envs([("MOBILE_PASS_THROTTLE_PER_MINUTE", "2")])
+        .create()
+}
+
+fn create_with_another_pass_type() -> Application {
+    configure()
+        .with_envs([("MOBILE_PASS_APPLE_PASS_TYPE_ID", "pass.com.example.coupons")])
+        .create()
+}
+
+fn create_with_a_certificate_without_uid() -> Application {
+    configure()
+        .with_envs([(
+            "MOBILE_PASS_APPLE_CERTIFICATE",
+            CREDENTIALS.pass_certificate_p12_without_uid.as_str(),
+        )])
         .create()
 }
 
@@ -1176,4 +1234,149 @@ async fn index_names_fit_in_every_database(_app: Application) {
 
     // PostgreSQL cuts names at 63 bytes, and MySQL rejects those over 64.
     assert!(longest.len() <= 63, "{longest}");
+}
+
+#[laravel::test(app = create)]
+async fn the_date_shows_in_the_time_zone_of_the_event(_app: Application) {
+    let pass = ticket("Ana López", "TICKET-0101").save().await.unwrap();
+
+    let date = &pass_json(&pass).await["eventTicket"]["headerFields"][0];
+
+    assert_eq!(date["value"], "2026-12-20T19:00:00-06:00");
+    assert_eq!(date["ignoresTimeZone"], true);
+}
+
+#[laravel::test(app = create)]
+async fn an_expired_certificate_signs_no_pass(app: Application) {
+    let pass = ticket("Ana López", "TICKET-0102").save().await.unwrap();
+    pass.generate().await.unwrap();
+
+    app.travel(2.hours());
+
+    let error = pass.generate().await.map(drop).unwrap_err().to_string();
+    assert!(error.contains("MOBILE_PASS_APPLE_CERTIFICATE"), "{error}");
+    assert!(error.contains("expired"), "{error}");
+}
+
+#[laravel::test(app = create_with_another_pass_type)]
+async fn the_certificate_of_another_pass_type_is_refused(_app: Application) {
+    let pass = ticket("Ana López", "TICKET-0103").save().await.unwrap();
+
+    let error = pass.generate().await.map(drop).unwrap_err().to_string();
+
+    assert!(error.contains("pass.com.example.tickets"), "{error}");
+    assert!(error.contains("MOBILE_PASS_APPLE_PASS_TYPE_ID"), "{error}");
+}
+
+#[laravel::test(app = create_with_a_certificate_without_uid)]
+async fn a_certificate_that_names_no_pass_type_is_accepted(_app: Application) {
+    let pass = ticket("Ana López", "TICKET-0104").save().await.unwrap();
+
+    pass.generate().await.unwrap();
+}
+
+#[laravel::test(app = create)]
+async fn google_gets_an_address_for_a_venue_without_one(_app: Application) {
+    let pass = EventTicketPassBuilder::new(EVENT_ID)
+        .event_name("Lakeside Concert")
+        .event_start_date(date("2026-12-20T19:00:00-06:00[-06:00]"))
+        .venue_name("Teatro Rubén Darío")
+        .attendee_name("Ana López")
+        .barcode("TICKET-0105")
+        .save()
+        .await
+        .unwrap();
+    let http = google_fake()
+        .with("walletobjects.googleapis.com/*", json!({}))
+        .prevent_stray_requests();
+
+    pass.google_wallet_url().await.unwrap();
+
+    let class = google_class(&http, "PATCH");
+    assert_eq!(class["venue"]["address"], class["venue"]["name"]);
+    assert_eq!(
+        class["venue"]["address"]["defaultValue"]["value"],
+        "Teatro Rubén Darío"
+    );
+    assert_eq!(
+        class["dateTime"].get("end"),
+        None,
+        "a link removes nothing from the event"
+    );
+}
+
+#[laravel::test(app = create)]
+async fn an_end_date_that_is_removed_is_removed_in_google(_app: Application) {
+    ticket("Ana López", "TICKET-0106")
+        .event_end_date(date("2026-12-20T22:00:00-06:00[-06:00]"))
+        .save()
+        .await
+        .unwrap();
+    let http = google_fake()
+        .with(
+            &format!("{WALLET_API}/eventTicketClass/*"),
+            client::sequence().push(json!({})).push(404),
+        )
+        .with(&format!("{WALLET_API}/*"), json!({}))
+        .prevent_stray_requests();
+
+    for _ in 0..2 {
+        let report = MobilePass::update_event(EVENT_ID, |event| event.end_date = None)
+            .await
+            .unwrap();
+        assert!(report.is_complete());
+    }
+
+    let patched = google_class(&http, "PATCH");
+    assert_eq!(patched["dateTime"].get("end"), Some(&Value::Null));
+    let created = google_class(&http, "POST");
+    assert_eq!(created["dateTime"].get("end"), None);
+}
+
+#[laravel::test(app = create_on_a_sqlite_file)]
+async fn simultaneous_updates_wait_for_each_other_on_sqlite(app: Application) {
+    app.command("migrate --force").await;
+    let mut serial_numbers = Vec::new();
+    for number in 0..10 {
+        let pass = ticket("Ana López", &format!("TICKET-02{number:02}"))
+            .save()
+            .await;
+        serial_numbers.push(pass.unwrap().serial_number);
+    }
+
+    let updates: Vec<_> = serial_numbers
+        .iter()
+        .cloned()
+        .map(|serial| {
+            laravel::task::spawn(async move {
+                let mut pass = MobilePass::find_by_serial_number(&serial)
+                    .await?
+                    .or_abort(404)?;
+                pass.update_ticket(|ticket| ticket.attendee_name = "Ana María López".into())
+                    .await?;
+                MobilePass::update_event(EVENT_ID, |event| event.name = "Moved".into()).await
+            })
+        })
+        .collect();
+    for update in updates {
+        update.await.unwrap().unwrap();
+    }
+
+    for serial in serial_numbers {
+        let pass = MobilePass::find_by_serial_number(&serial)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(pass.content.attendee_name, "Ana María López");
+        assert_eq!(pass.content.event.name, "Moved");
+    }
+}
+
+fn google_class(http: &client::HttpFake, method: &str) -> Value {
+    http.sent()
+        .iter()
+        .find(|request| request.method() == method && request.url().contains("/eventTicketClass"))
+        .unwrap()
+        .json()
+        .unwrap()
 }

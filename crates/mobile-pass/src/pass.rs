@@ -1,10 +1,13 @@
+use std::sync::Arc;
+
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use laravel::db;
+use laravel::db::Driver;
 use laravel::http::Download;
 use laravel::model::{create, update};
 use laravel::stream::{self, StreamExt};
 use laravel::time::ZonedDateTime;
+use laravel::{db, task};
 
 use crate::apple::{
     AppleSettings, AppleWallet, PKPASS_CONTENT_TYPE, PassIdentity, PushResult, WebService,
@@ -265,7 +268,7 @@ impl MobilePass {
     /// The signed `.pkpass` file for Apple Wallet. The equivalent of `generate()` in PHP.
     pub async fn generate(&self) -> laravel::Result<Vec<u8>> {
         let apple = laravel::resolve::<AppleWallet>().await?.settings()?;
-        Ok(self.pkpass(&apple)?)
+        self.pkpass(apple).await
     }
 
     /// A response that adds the pass to Apple Wallet when opened on an iPhone. The equivalent of
@@ -316,6 +319,7 @@ impl MobilePass {
         let id = self.id;
         // The model may be older than the last change, so the stored ticket is the one to change.
         *self = db::transaction(async |_| {
+            wait_for_sqlite_writers().await?;
             let mut pass = Self::query()
                 .filter(Self::id.eq(id))
                 .lock_for_update()
@@ -370,6 +374,7 @@ impl MobilePass {
         let event_id: EventId = event_id.parse()?;
         let event = event_id.as_str();
         let passes = db::transaction(async move |_| {
+            wait_for_sqlite_writers().await?;
             let mut passes = Self::query()
                 .filter(Self::event_id.eq(event))
                 .order_by(Self::id)
@@ -391,7 +396,7 @@ impl MobilePass {
             passes.first(),
         ) {
             (Ok(google), Some(pass)) => {
-                google_outcome(google.save_class(event_id.as_str(), &pass.content).await)
+                google_outcome(google.update_event(event_id.as_str(), &pass.content).await)
             }
             (Ok(_), None) => GoogleUpdate::NoTickets,
             (Err(error), _) => google_unavailable(error),
@@ -401,7 +406,7 @@ impl MobilePass {
         Ok(UpdateReport::new(passes.len(), apple, google))
     }
 
-    pub(crate) fn pkpass(&self, apple: &AppleSettings) -> Result<Vec<u8>, MobilePassError> {
+    pub(crate) async fn pkpass(&self, apple: Arc<AppleSettings>) -> laravel::Result<Vec<u8>> {
         let identity = PassIdentity {
             team_id: &apple.team_id,
             pass_type_id: &apple.pass_type_id,
@@ -412,11 +417,9 @@ impl MobilePass {
             url,
             authentication_token: &self.authentication_token,
         });
-        apple.package(&event_ticket_pass(
-            &self.content,
-            &identity,
-            web_service.as_ref(),
-        ))
+        let pass_json = event_ticket_pass(&self.content, &identity, web_service.as_ref());
+        // Signing and compressing take long enough to hold up the other requests of the thread.
+        Ok(task::spawn_blocking(move || apple.package(&pass_json)).await??)
     }
 
     pub(crate) fn has_authentication_token(&self, presented: &str) -> bool {
@@ -453,6 +456,18 @@ fn google_outcome(result: Result<(), MobilePassError>) -> GoogleUpdate {
         Ok(()) => GoogleUpdate::Updated,
         Err(error) => GoogleUpdate::Failed(error),
     }
+}
+
+/// Makes a transaction on SQLite, which has no row locks, wait for the one that is writing. A
+/// transaction that reads first fails with "database is locked" when another one writes before it
+/// does, and an update takes its turn to write even when it changes no row.
+async fn wait_for_sqlite_writers() -> laravel::Result<()> {
+    if db::default_connection()?.driver() == Driver::Sqlite {
+        db::query!("UPDATE mobile_pass_passes SET id = id WHERE id IS NULL")
+            .update()
+            .await?;
+    }
+    Ok(())
 }
 
 #[derive(Debug, Default, Clone, Copy)]

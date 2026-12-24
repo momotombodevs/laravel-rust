@@ -115,7 +115,7 @@ if !report.is_complete() {
 pass.update_ticket(|ticket| ticket.attendee_name = "Ana María López".into()).await?;
 ```
 
-The `UpdateReport` counts the Apple devices that were notified, that could not be reached, and that no longer have the pass. The registrations of devices that no longer have the pass are deleted, as are those whose push token APNs rejects as `BadDeviceToken` or `DeviceTokenNotForTopic`. A device that could not be reached still gets the new version the next time Wallet refreshes the pass. In Google Wallet, `update_event` updates the event's class and `update_ticket` the guest's ticket, creating them if no link was generated yet. The background color belongs to the class, so `update_ticket` changes it only in Apple Wallet. `GoogleUpdate::Failed` holds the error, with the reason Google gives, when Google refuses the change or can't be reached.
+The `UpdateReport` counts the Apple devices that were notified, that could not be reached, and that no longer have the pass. The registrations of devices that no longer have the pass are deleted, as are those whose push token APNs rejects as `BadDeviceToken` or `DeviceTokenNotForTopic`. A device that could not be reached still gets the new version the next time Wallet refreshes the pass. In Google Wallet, `update_event` updates the event's class and `update_ticket` the guest's ticket, creating them if no link was generated yet. The background color belongs to the class, so `update_ticket` changes it only in Apple Wallet. Removing the end date with `update_event` also removes it in Google Wallet. Google requires an address, so a venue without one is sent with its name as the address. `GoogleUpdate::Failed` holds the error, with the reason Google gives, when Google refuses the change or can't be reached.
 
 The change is saved before any wallet is told. If Apple Wallet isn't configured where the update runs, such as in a queue worker without the certificate, every registered device counts in `apple_failed` and the reason is logged as a warning.
 
@@ -164,7 +164,7 @@ Each wallet is optional. A wallet without its settings stays off: the applicatio
 | `MOBILE_PASS_ORGANIZATION_NAME` | `APP_NAME` | Shown on Apple passes, and as the Google issuer name. |
 | `MOBILE_PASS_APPLE_TEAM_ID` | none | Your Apple Developer team ID, such as `A1B2C3D4E5`. |
 | `MOBILE_PASS_APPLE_PASS_TYPE_ID` | none | The Pass Type ID, such as `pass.com.example.tickets`. |
-| `MOBILE_PASS_APPLE_CERTIFICATE` | none | The Pass Type ID certificate with its private key, as a `.p12`: a path, or the file in base64. |
+| `MOBILE_PASS_APPLE_CERTIFICATE` | none | The Pass Type ID certificate with its private key, as a `.p12`: a path, or the file in base64. It must be the certificate of `MOBILE_PASS_APPLE_PASS_TYPE_ID`. Once it expires, no pass is signed until you renew it. |
 | `MOBILE_PASS_APPLE_CERTIFICATE_PASSWORD` | empty | The `.p12` password. |
 | `MOBILE_PASS_APPLE_WWDR_CERTIFICATE` | none | [Apple's WWDR intermediate certificate](https://www.apple.com/certificateauthority/) (G4): a path, PEM text, or the DER file in base64. |
 | `MOBILE_PASS_APPLE_WEB_SERVICE_URL` | `APP_URL` | The `https://` base URL Wallet calls for updates. |

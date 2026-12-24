@@ -177,7 +177,8 @@ pub async fn latest_pass(
     }
 
     let response = pass
-        .pkpass(&apple)?
+        .pkpass(apple)
+        .await?
         .with_header("content-type", PKPASS_CONTENT_TYPE);
     // `Last-Modified` has one-second precision: a version served in the second it changed could
     // be followed by another change in that same second, which a later `If-Modified-Since` would

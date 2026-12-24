@@ -68,6 +68,7 @@ pub(crate) fn event_ticket_pass(
                 "value": start,
                 "dateStyle": "PKDateStyleMedium",
                 "timeStyle": "PKDateStyleShort",
+                "ignoresTimeZone": true,
                 "changeMessage": labels.date_changed,
             }],
             "primaryFields": [{ "key": "event", "label": labels.event, "value": event.name }],
