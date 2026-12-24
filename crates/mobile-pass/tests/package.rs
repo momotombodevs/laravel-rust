@@ -992,6 +992,43 @@ async fn concurrent_registrations_of_one_device_both_succeed(app: Application) {
         .await;
 }
 
+fn event_starts_sent_to_google(http: &client::HttpFake) -> Vec<Value> {
+    http.sent()
+        .into_iter()
+        .filter(|request| request.url().contains("eventTicketClass"))
+        .map(|request| request.json::<Value>().unwrap()["dateTime"]["start"].clone())
+        .collect()
+}
+
+#[laravel::test(app = create)]
+async fn a_model_loaded_before_an_event_change_does_not_undo_it(_app: Application) {
+    let mut pass = ticket("Ana López", "TICKET-0021").save().await.unwrap();
+    let http = google_fake()
+        .with("walletobjects.googleapis.com/*", json!({}))
+        .prevent_stray_requests();
+    MobilePass::update_event(EVENT_ID, |event| {
+        event.start_date = date("2026-12-20T20:30:00-06:00[-06:00]");
+    })
+    .await
+    .unwrap();
+
+    pass.google_wallet_url().await.unwrap();
+    pass.update_ticket(|ticket| ticket.attendee_name = "Ana María López".to_owned())
+        .await
+        .unwrap();
+
+    let stored = MobilePass::find_by_serial_number(&pass.serial_number)
+        .await
+        .unwrap()
+        .unwrap();
+    let start = date("2026-12-20T20:30:00-06:00[-06:00]");
+    assert_eq!(stored.content.event.start_date, start);
+    assert_eq!(stored.content.attendee_name, "Ana María López");
+    assert_eq!(pass.content.event.start_date, start);
+    let sent = event_starts_sent_to_google(&http);
+    assert_eq!(sent, ["2026-12-20T20:30:00-06:00"; 2], "{sent:?}");
+}
+
 #[laravel::test(app = create)]
 async fn the_web_service_limits_multipart_bodies_too(app: Application) {
     let boundary = "boundary";

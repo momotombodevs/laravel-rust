@@ -269,17 +269,42 @@ impl GoogleSettings {
             .await
     }
 
-    async fn upsert(&self, resource: &str, id: &str, body: &Value) -> Result<(), MobilePassError> {
-        let token = self.access_token().await?;
-        let resource_url = format!("{API_URL}/{resource}/{id}");
-        let patched = send(self.http.patch(&resource_url), &token, body).await?;
-        if patched.successful() {
+    /// Changes the guest's ticket and leaves the event, which every ticket shares, as it is. The
+    /// event is only sent for a ticket that Google Wallet doesn't have yet.
+    pub(crate) async fn update_ticket(
+        &self,
+        event_id: &str,
+        serial_number: &str,
+        ticket: &EventTicket,
+    ) -> Result<(), MobilePassError> {
+        let object = self.event_ticket_object(event_id, serial_number, ticket);
+        let object_id = self.object_id(serial_number);
+        if self.patch("eventTicketObject", &object_id, &object).await? {
             return Ok(());
         }
-        if patched.status() != 404 {
-            return Err(refused("PATCH", resource, &patched));
+        self.save_ticket(event_id, serial_number, ticket).await
+    }
+
+    /// Whether Google Wallet had the resource to change.
+    async fn patch(&self, resource: &str, id: &str, body: &Value) -> Result<bool, MobilePassError> {
+        let token = self.access_token().await?;
+        let request = self.http.patch(format!("{API_URL}/{resource}/{id}"));
+        let patched = send(request, &token, body).await?;
+        if patched.successful() {
+            Ok(true)
+        } else if patched.status() == 404 {
+            Ok(false)
+        } else {
+            Err(refused("PATCH", resource, &patched))
+        }
+    }
+
+    async fn upsert(&self, resource: &str, id: &str, body: &Value) -> Result<(), MobilePassError> {
+        if self.patch(resource, id, body).await? {
+            return Ok(());
         }
 
+        let token = self.access_token().await?;
         let inserted = send(
             self.http.post(format!("{API_URL}/{resource}")),
             &token,
@@ -292,11 +317,12 @@ impl GoogleSettings {
         if inserted.status() != 409 {
             return Err(refused("POST", resource, &inserted));
         }
-        let patched = send(self.http.patch(&resource_url), &token, body).await?;
-        if patched.successful() {
+        if self.patch(resource, id, body).await? {
             Ok(())
         } else {
-            Err(refused("PATCH", resource, &patched))
+            Err(MobilePassError::Google(format!(
+                "{resource} was neither created nor found"
+            )))
         }
     }
 
