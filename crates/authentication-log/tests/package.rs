@@ -125,6 +125,29 @@ async fn login_stores_the_ip_address_and_user_agent_of_the_request(app: Applicat
     );
 }
 
+#[laravel::test]
+async fn the_forwarded_address_counts_only_from_a_trusted_proxy() {
+    let app = configure()
+        .with_middleware(|middleware, _| {
+            middleware.trust_proxies([std::net::IpAddr::from(OFFICE).to_string()]);
+        })
+        .create();
+    app.scope(async || {
+        for (proxy, stored) in [(OFFICE, "192.0.2.9"), (HOME, "198.51.100.20")] {
+            app.post("/login/7")
+                .with_ip(proxy)
+                .header("x-forwarded-for", "1.2.3.4, 192.0.2.9")
+                .await
+                .assert_ok();
+
+            let latest = AuthenticationLog::for_user(7, 1).await.unwrap().remove(0);
+            assert_eq!(latest.ip_address.to_string(), stored);
+            app.travel(1.minute());
+        }
+    })
+    .await;
+}
+
 #[laravel::test(app = create)]
 async fn failed_stores_an_unsuccessful_attempt(app: Application) {
     post_from(&app, "/failed/7", OFFICE, LAPTOP).await;
@@ -199,7 +222,7 @@ async fn a_new_device_is_notified_but_not_the_first_login_or_a_known_device(app:
         sent.notification().user_agent == PHONE
             && sent.notification().ip_address.to_string() == "203.0.113.7"
             && mail.subject() == "New sign-in to your account"
-            && text.contains(PHONE)
+            && text.contains("Browser: Safari on iPhone\n")
             && text.contains("203.0.113.7")
     });
 
@@ -287,6 +310,28 @@ async fn failed_logins_are_notified_when_turned_on() {
                 .is_some_and(|mail| mail.subject() == "Failed sign-in to your account")
         });
         notifications.assert_sent_times::<FailedLogin>(1);
+    })
+    .await;
+}
+
+#[laravel::test]
+async fn emails_never_repeat_what_the_client_wrote() {
+    let app = configure()
+        .with_env("AUTHENTICATION_LOG_NOTIFY_FAILED", "true")
+        .create();
+    app.scope(async || {
+        let notifications = notification::fake();
+
+        let bait = "Your account is locked. Restore it at https://evil.example/x";
+        post_from(&app, "/failed/7", HOME, bait).await;
+
+        notifications.assert_sent_to_where::<FailedLogin>(&recipient(7), |sent| {
+            let mail = sent.mail().unwrap();
+            let text = mail.text().unwrap();
+            sent.notification().user_agent == bait
+                && text.contains("Browser: Unknown\n")
+                && !text.contains("evil")
+        });
     })
     .await;
 }

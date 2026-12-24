@@ -9,6 +9,8 @@ use laravel::notification;
 use laravel::notification::ReceivesMail;
 use laravel::time::Timestamp;
 
+use crate::device::describe_user_agent;
+
 /// Who receives the package's notifications: the email address of the user an entry belongs to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Recipient {
@@ -38,17 +40,21 @@ type FindAddress = dyn Fn(i64) -> Pin<Box<dyn Future<Output = laravel::Result<Op
 /// The package knows users only by their ID. Register this service in `src/app.rs` to tell it
 /// where your users' addresses are; without it, no notification is sent:
 ///
-/// ```ignore
+/// ```no_run
+/// use laravel::Application;
 /// use laravel::mail::Address;
 /// use laravel_authentication_log::AuthenticationLogRecipients;
 ///
-/// Application::configure().with_services(|app| {
+/// let app = Application::configure().with_services(|app| {
 ///     app.instance(AuthenticationLogRecipients::new(|user_id| async move {
 ///         let user = User::find(user_id).await?;
 ///
 ///         Ok(user.map(|user| Address::new(user.email).with_name(user.name)))
 ///     }));
-/// })
+/// });
+/// # let _ = app;
+/// # #[laravel::model::model]
+/// # pub struct User { id: i64, email: String, name: String }
 /// ```
 ///
 /// Return `Ok(None)` to skip a user.
@@ -92,7 +98,8 @@ impl fmt::Debug for AuthenticationLogRecipients {
 pub struct NewDevice {
     /// The IP address of the sign-in.
     pub ip_address: IpAddr,
-    /// The browser's `User-Agent` header, as stored in the log.
+    /// The browser's `User-Agent` header, as stored in the log. The client wrote it, so the email
+    /// names only the browser and system in it, if they are known ones.
     pub user_agent: String,
     /// When the sign-in happened.
     pub login_at: Timestamp,
@@ -117,7 +124,8 @@ impl NewDevice {
 pub struct FailedLogin {
     /// The IP address of the attempt.
     pub ip_address: IpAddr,
-    /// The browser's `User-Agent` header, as stored in the log.
+    /// The browser's `User-Agent` header, as stored in the log. The client wrote it, so the email
+    /// names only the browser and system in it, if they are known ones.
     pub user_agent: String,
     /// When the attempt happened.
     pub login_at: Timestamp,
@@ -137,15 +145,10 @@ impl FailedLogin {
 }
 
 fn describe_attempt(login_at: Timestamp, ip_address: IpAddr, user_agent: &str) -> String {
-    let browser = if user_agent.is_empty() {
-        "Unknown"
-    } else {
-        user_agent
-    };
-
     format!(
-        "Time: {} UTC\nIP address: {ip_address}\nBrowser: {browser}\n",
+        "Time: {} UTC\nIP address: {ip_address}\nBrowser: {}\n",
         login_at.strftime("%Y-%m-%d %H:%M:%S"),
+        describe_user_agent(user_agent),
     )
 }
 
