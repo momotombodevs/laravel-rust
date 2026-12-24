@@ -9,11 +9,15 @@ use crate::pages::Pages;
 impl PdfMerger {
     /// Adds the selected pages of a PDF stored on one of the application's disks.
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # use laravel_pdfmerger::{Pages, PdfMerger};
+    /// # async fn run() -> laravel::Result<()> {
     /// let merged = PdfMerger::new()
     ///     .add_from_disk("s3", "invoices/0001.pdf", Pages::All)
     ///     .await?
     ///     .merge()?;
+    /// # let _ = merged;
+    /// # Ok(()) }
     /// ```
     pub async fn add_from_disk(
         self,

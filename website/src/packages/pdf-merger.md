@@ -30,4 +30,4 @@ Open them with `add_bytes_with_password(..)`. PDFs encrypted with an empty user 
 
 ### What is not copied into the merged file?
 
-Pages, their content, fonts, images and annotations are copied. Bookmarks, form fields and digital signatures are not carried over yet.
+Pages, their content, fonts, images and annotations are copied. Bookmarks, editable form fields, digital signatures, document metadata and links to named destinations are not carried over yet.

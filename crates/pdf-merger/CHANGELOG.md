@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- Security: a damaged or crafted PDF can no longer bring back pages that were left out of another document. A reference to an object that doesn't exist could end up naming one of the document merged before it.
+- Security: the values of form fields on pages that were left out are no longer in the merged file.
+- Security: a range that no PDF can have, such as `"1-4294967295"`, is refused instead of filling the memory.
+- Fixed: a page listed twice in a document's page tree no longer panics or replaces another page.
+- Fixed: a link to a page that was left out opens nothing. It opened whatever page took its place.
+- Fixed: a damaged page that isn't selected no longer stops the merge, and the error of one that is names the page.
+- Fixed: the message of `PdfMergeError::Encrypted` says that the password may be wrong, not only missing.
+- Changed: `duplex_merge` also adds a blank page after the last document when it has an odd number of pages, as the PHP package does.
+- Changed: `add_from_disk` reads the PDF outside the application's async threads.
+- Added the copyright notice of `webklex/laravel-pdfmerger` to the license.
+
 ## 0.1.0
 
 - Merge whole PDFs or selected pages, in any order, from paths, bytes or storage disks.
