@@ -419,14 +419,15 @@ fn can_unquote(value: &[u8]) -> bool {
 }
 
 /// IE conditional comments and the markers that frameworks hydrate from (React's `<!--$-->` and
-/// `<!-- -->`, Vue's `<!--[-->` and `<!---->`, Knockout's `<!-- ko -->`) are part of how the page
-/// works, so only comments with words in them are removed.
+/// `<!-- -->`, Vue's `<!--[-->`, `<!---->` and `<!--teleport start-->`, Knockout's `<!-- ko -->`)
+/// are part of how the page works, so only other comments with words in them are removed.
 fn is_removable_comment(comment: &[u8]) -> bool {
     let trimmed = comment.trim_ascii();
     let is_conditional = trimmed.starts_with(b"[if") || is_conditional_end(comment);
     let is_marker = trimmed.is_empty() || !comment.iter().any(u8::is_ascii_whitespace);
     let is_knockout = trimmed.starts_with(b"ko ") || trimmed == b"/ko";
-    !(is_conditional || is_marker || is_knockout)
+    let is_teleport = comment.starts_with(b"teleport ");
+    !(is_conditional || is_marker || is_knockout || is_teleport)
 }
 
 fn is_conditional_end(comment: &[u8]) -> bool {
@@ -584,6 +585,13 @@ mod tests {
             run(Optimizations::REMOVE_COMMENTS, html),
             "<p>ab</p><!--[if IE]><p>old</p><![endif]--><!--$--><!-- --><!--[--><!----><!-- ko if: x --><!-- /ko --><!--x-->"
         );
+    }
+
+    #[test]
+    fn keeps_the_markers_of_vue_teleports() {
+        let html = "<!--teleport start--><p>a</p><!--teleport end--><!--teleport start anchor--><!--teleport anchor-->";
+
+        assert_eq!(run(Optimizations::REMOVE_COMMENTS, html), html);
     }
 
     #[test]
