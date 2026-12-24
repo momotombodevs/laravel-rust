@@ -3,6 +3,7 @@
 ## 0.1.1 - 2026-12-24
 
 - Fixed: a route handler or a job can call `update_event` and `update_ticket`. Their futures weren't `Send`, so an application that did it didn't compile.
+- Fixed: the migrations run on MySQL. The name of an index was longer than MySQL allows. Databases that already ran them keep the old name, and nothing else changes for them.
 - Fixed: `update_ticket` and `google_wallet_url` undid an event change when the model was loaded before it, in the database and, for every guest, in Google Wallet. Both now read the stored ticket, and `update_event` and `update_ticket` lock the tickets they change.
 - Fixed: `update_ticket` no longer changes the event's class in Google Wallet, which every ticket shares. The class holds the background color, so a color set with `update_ticket` changes only the Apple pass.
 - Fixed: `update_event` and `update_ticket` returned an error, with the change already saved, when Apple Wallet wasn't configured and a device was registered. The devices now count in `apple_failed`, and the reason is logged.
