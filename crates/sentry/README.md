@@ -80,12 +80,18 @@ Every event is marked as unhandled (`handled: false`), including errors passed t
 
 By default, `SENTRY_SEND_DEFAULT_PII` is `false`, as in [Sentry's guidance on sensitive data](https://docs.sentry.io/platforms/rust/data-management/sensitive-data/), and the package leaves out:
 
-- request headers whose name contains, in any letter case, any of `auth`, `token`, `secret`, `password`, `passwd`, `key`, `session`, `cookie`, `csrf`, `xsrf`, `signature` or `credential`. That covers `authorization`, `cookie`, `x-csrf-token`, `x-api-key`, `x-auth-token`, `x-goog-api-key`, `x-amz-security-token`, `stripe-signature`, `x-hub-signature-256` and the like;
-- the headers that carry the client's address: `x-forwarded-for`, `x-real-ip`, `forwarded`, `cf-connecting-ip`, `true-client-ip` and `x-client-ip`;
+- request headers whose name looks secret: `authorization`, `cookie`, `x-csrf-token`, `x-api-key`, `x-user-email`, `x-goog-api-key`, `x-amz-security-token`, `stripe-signature` and the like (see the list below), or contains `cookie` or `key`;
+- the headers that carry the client's address: `forwarded`, any whose name contains `forwarded-for`, `clientip` or `socketip`, and any that has the word `ip`, `ipv4`, `ipv6`, `addr` or `address`, such as `x-real-ip`, `cf-connecting-ip`, `fly-client-ip`, `x-cluster-client-ip` or `cloudfront-viewer-address`;
+- the headers in which a proxy repeats the URL with its query string: `x-original-url`, `x-original-uri`, `x-rewrite-url` and `x-forwarded-uri`;
 - the client's IP address;
 - the user's email address;
-- the values of query string keys that look secret, in the request and in the `referer` header. A key is filtered when it contains, in any letter case and with `-` read as `_`, any of `password`, `passwd`, `pwd`, `secret`, `token`, `api_key`, `apikey`, `access_key`, `private_key`, `auth`, `credential`, `session`, `sessid`, `signature`, `csrf` or `xsrf`, or when it is exactly `code` or `otp`. Its value is replaced with `[Filtered]`: `?page=2&api_key=abc` is sent as `?page=2&api_key=[Filtered]`. A `referer` that isn't a valid URL is sent as `[Filtered]`;
+- the values of query string keys that look secret, or that are exactly `code`, in the request and in the `referer` header. The value is replaced with `[Filtered]`: `?page=2&api_key=abc` is sent as `?page=2&api_key=[Filtered]`. A `referer` that isn't a valid URL is sent as `[Filtered]`;
 - path segments that look like tokens, in the URL, the `referer` and the transaction name: a segment of 20 characters or more with both letters and digits, such as a password reset token or a UUID, is sent as `*`. `/reset-password/9f86d0…` is sent as `/reset-password/*`.
+
+The name of a header or a query string key looks secret, in any letter case, when it:
+
+- contains, with `-` read as `_`, `access_key`, `accesskey`, `api_key`, `apikey`, `auth`, `bearer`, `credential`, `csrf`, `email`, `identity`, `jwt`, `passwd`, `password`, `private_key`, `privatekey`, `pwd`, `remember`, `saml`, `secret`, `sessid`, `session`, `signature`, `token` or `xsrf`;
+- or has the whole word `key`, `keys`, `otp`, `pass`, `sid`, `sig` or `sso`, as in `license_key`, `licenseKey` or `license[key]`, but not `keyword`.
 
 > [!WARNING]
 > With `SENTRY_SEND_DEFAULT_PII=true`, all of the above is sent as it is, including `authorization` headers, session cookies and secret query values. Turn it on only when your Sentry project is allowed to store them, and consider [server-side scrubbing](https://docs.sentry.io/security-legal-pii/scrubbing/) as well.
