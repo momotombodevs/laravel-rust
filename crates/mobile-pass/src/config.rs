@@ -7,6 +7,7 @@ use laravel::config::Section;
 /// naming the variables to set. Applications can override any field in `with_config`:
 /// `config.section_mut::<MobilePassConfig>().organization_name = Some("Venís".into());`
 #[derive(Clone, Section)]
+#[non_exhaustive]
 pub struct MobilePassConfig {
     /// The organization shown on Apple passes and as the Google issuer name. Defaults to
     /// `APP_NAME`.
