@@ -572,6 +572,33 @@ async fn a_token_the_application_did_not_issue_is_refused(app: Application) {
 }
 
 #[laravel::test(app = create)]
+async fn urls_in_headers_lose_their_query_string(app: Application) {
+    let disk = local_disk();
+
+    let response = app
+        .get("/users?token=super-secret")
+        .header(
+            "referer",
+            "https://shop.test/reset?token=super-secret&page=2#super-secret",
+        )
+        .header("x-original-url", "/users?token=super-secret")
+        .header("cf-access-jwt-assertion", "super-secret")
+        .header("sec-ch-ua-mobile", "?1")
+        .await;
+    let id = response.header("x-clockwork-id").unwrap().to_owned();
+
+    let request = metadata(&app, &id).await;
+    assert_eq!(
+        request["headers"]["referer"],
+        json!(["https://shop.test/reset"])
+    );
+    assert_eq!(request["headers"]["x-original-url"], json!(["/users"]));
+    assert_eq!(request["headers"]["sec-ch-ua-mobile"], json!(["?1"]));
+    let stored = disk.get(&format!("clockwork/{id}.json")).await.unwrap();
+    assert!(!String::from_utf8_lossy(&stored).contains("super-secret"));
+}
+
+#[laravel::test(app = create)]
 async fn without_a_password_there_is_no_login_route(app: Application) {
     app.post("/__clockwork/auth")
         .json(json!({ "password": "anything" }))
