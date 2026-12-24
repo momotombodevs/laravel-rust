@@ -22,9 +22,11 @@ const REGISTRATIONS_PER_QUERY: usize = 1000;
 
 /// Builds an event ticket for both wallets and saves it as a [`MobilePass`].
 ///
-/// ```ignore
+/// ```no_run
 /// use laravel_mobile_pass::EventTicketPassBuilder;
 ///
+/// # struct Guest { name: String, ticket_code: String }
+/// # async fn issue(guest: Guest) -> laravel::Result<()> {
 /// let pass = EventTicketPassBuilder::new("concert-2026-12-20")
 ///     .event_name("Lakeside Concert")
 ///     .event_start_date("2026-12-20T19:00:00-06:00[America/Managua]".parse()?)
@@ -33,6 +35,9 @@ const REGISTRATIONS_PER_QUERY: usize = 1000;
 ///     .barcode(&guest.ticket_code)
 ///     .save()
 ///     .await?;
+/// # let _ = pass;
+/// # Ok(())
+/// # }
 /// ```
 #[derive(Debug, Clone)]
 #[must_use]
@@ -220,8 +225,8 @@ pub struct UpdateReport {
     pub passes: usize,
     /// Apple devices told to fetch the new pass.
     pub apple_notified: usize,
-    /// Apple devices that could not be told; they still get the new pass the next time Wallet
-    /// refreshes it.
+    /// Apple devices that could not be told, all of them when Apple Wallet is not configured; they
+    /// still get the new pass the next time Wallet refreshes it.
     pub apple_failed: usize,
     /// Apple devices that no longer have the pass, whose registrations were deleted.
     pub apple_unregistered: usize,
@@ -280,8 +285,14 @@ impl MobilePass {
     /// the signed JWT only names the ticket and stays within the length Google accepts.
     pub async fn google_wallet_url(&self) -> laravel::Result<String> {
         let google = laravel::resolve::<GoogleWallet>().await?.settings()?;
+        // This writes the event that every guest sees, so it can't come from a stale model or replica.
+        let current = Self::query()
+            .filter(Self::id.eq(self.id))
+            .use_write_connection()
+            .first_or_fail()
+            .await?;
         Ok(google
-            .save_url(&self.event_id, &self.serial_number, &self.content)
+            .save_url(&current.event_id, &current.serial_number, &current.content)
             .await?)
     }
 
@@ -289,29 +300,46 @@ impl MobilePass {
     /// devices and Google Wallet. To change the event itself, use
     /// [`update_event`](Self::update_event), which changes every ticket of the event.
     ///
-    /// ```ignore
+    /// The change applies to the stored ticket, and the model is loaded again with the result.
+    ///
+    /// ```no_run
+    /// # async fn rename(pass: &mut laravel_mobile_pass::MobilePass) -> laravel::Result<()> {
     /// let report = pass.update_ticket(|ticket| ticket.attendee_name = "Ana María López".into()).await?;
+    /// # let _ = report;
+    /// # Ok(())
+    /// # }
     /// ```
     pub async fn update_ticket(
         &mut self,
         change: impl FnOnce(&mut EventTicket),
     ) -> laravel::Result<UpdateReport> {
-        let mut content = self.content.clone();
-        change(&mut content);
-        if content.event != self.content.event {
-            return Err(MobilePassError::invalid_ticket(
-                "event",
-                "change the event of every ticket with MobilePass::update_event",
-            )
-            .into());
-        }
-        content.validate()?;
-        update!(self { content: content }).await?;
+        let id = self.id;
+        // The model may be older than the last change, so the stored ticket is the one to change.
+        *self = db::transaction(async |_| {
+            let mut pass = Self::query()
+                .filter(Self::id.eq(id))
+                .lock_for_update()
+                .first_or_fail()
+                .await?;
+            let mut content = pass.content.clone();
+            change(&mut content);
+            if content.event != pass.content.event {
+                return Err(MobilePassError::invalid_ticket(
+                    "event",
+                    "change the event of every ticket with MobilePass::update_event",
+                )
+                .into());
+            }
+            content.validate()?;
+            update!(pass { content: content }).await?;
+            Ok(pass)
+        })
+        .await?;
 
         let google = match laravel::resolve::<GoogleWallet>().await?.settings() {
             Ok(google) => google_outcome(
                 google
-                    .save_ticket(&self.event_id, &self.serial_number, &self.content)
+                    .update_ticket(&self.event_id, &self.serial_number, &self.content)
                     .await,
             ),
             Err(error) => google_unavailable(error),
@@ -324,35 +352,37 @@ impl MobilePass {
     /// then tells every registered Apple device and updates the event in Google Wallet, which
     /// shows the change on every saved ticket.
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # use laravel_mobile_pass::MobilePass;
+    /// # async fn postpone(new_start: laravel::time::ZonedDateTime) -> laravel::Result<()> {
     /// let report = MobilePass::update_event("concert-2026-12-20", |event| {
-    ///     event.start_date = "2026-12-20T20:00:00-06:00[America/Managua]".parse().unwrap();
+    ///     event.start_date = new_start.clone();
     /// })
     /// .await?;
+    /// # let _ = report;
+    /// # Ok(())
+    /// # }
     /// ```
     pub async fn update_event(
         event_id: &str,
         change: impl Fn(&mut EventDetails),
     ) -> laravel::Result<UpdateReport> {
         let event_id: EventId = event_id.parse()?;
-        let mut passes = Self::query()
-            .filter(Self::event_id.eq(event_id.as_str()))
-            .order_by(Self::id)
-            .get()
-            .await?;
-
-        let mut contents = Vec::with_capacity(passes.len());
-        for pass in &passes {
-            let mut content = pass.content.clone();
-            change(&mut content.event);
-            content.validate()?;
-            contents.push(content);
-        }
-        db::transaction(async |_| {
-            for (pass, content) in passes.iter_mut().zip(contents) {
+        let event = event_id.as_str();
+        let passes = db::transaction(async move |_| {
+            let mut passes = Self::query()
+                .filter(Self::event_id.eq(event))
+                .order_by(Self::id)
+                .lock_for_update()
+                .get()
+                .await?;
+            for pass in &mut passes {
+                let mut content = pass.content.clone();
+                change(&mut content.event);
+                content.validate()?;
                 update!(pass { content: content }).await?;
             }
-            Ok(())
+            Ok(passes)
         })
         .await?;
 
@@ -447,8 +477,21 @@ async fn notify_apple(pass_ids: &[i64]) -> laravel::Result<AppleNotifications> {
         return Ok(outcome);
     }
 
-    let apple = laravel::resolve::<AppleWallet>().await?.settings()?;
-    let results: Vec<(i64, PushResult)> = stream::iter(&registrations)
+    let apple = match laravel::resolve::<AppleWallet>().await?.settings() {
+        Ok(apple) => apple,
+        // The change is already saved, so this isn't an error of the update.
+        Err(error) => {
+            tracing::warn!(
+                target: "laravel_mobile_pass",
+                %error,
+                "Apple devices could not be told about a pass update",
+            );
+            outcome.failed = registrations.len();
+            return Ok(outcome);
+        }
+    };
+    // Owned items: with borrowed ones the future isn't `Send`, and no handler or job could await it.
+    let results: Vec<(i64, PushResult)> = stream::iter(registrations)
         .map(|registration| {
             let apple = &apple;
             async move { (registration.id, apple.push(&registration.push_token).await) }

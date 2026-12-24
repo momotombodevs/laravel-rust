@@ -1,6 +1,6 @@
 [package]
 name = "laravel-mobile-pass"
-version = "0.1.0"
+version = "0.1.1"
 description = "Apple Wallet and Google Wallet event tickets for Laravel Rust: build, deliver, store and update them. Rust port of spatie/laravel-mobile-pass. Community package, not affiliated with Laravel."
 readme = "README.md"
 keywords = ["laravel", "laravel-rust", "wallet", "pkpass", "passkit"]
@@ -24,6 +24,9 @@ include = [
 
 [package.metadata.release]
 verify = false
+
+[package.metadata.docs.rs]
+features = ["laravel-rust/database-sqlite"]
 
 [dependencies]
 laravel-rust = { workspace = true, features = ["database"] }

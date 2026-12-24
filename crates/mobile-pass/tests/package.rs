@@ -120,6 +120,24 @@ async fn apple_wallet(Params(serial): Params<String>) -> laravel::Result<Downloa
     pass.download().await
 }
 
+async fn postpone(Params(event_id): Params<String>) -> laravel::Result<String> {
+    let report = MobilePass::update_event(&event_id, |event| {
+        event.start_date = date("2026-12-20T20:30:00-06:00[-06:00]");
+    })
+    .await?;
+    Ok(report.passes.to_string())
+}
+
+async fn rename(Params(serial): Params<String>) -> laravel::Result<String> {
+    let mut pass = MobilePass::find_by_serial_number(&serial)
+        .await?
+        .or_abort(404)?;
+    let report = pass
+        .update_ticket(|ticket| ticket.attendee_name = "Ana María López".into())
+        .await?;
+    Ok(report.passes.to_string())
+}
+
 async fn google_wallet(Params(serial): Params<String>) -> laravel::Result<Redirect> {
     let pass = MobilePass::find_by_serial_number(&serial)
         .await?
@@ -137,6 +155,8 @@ fn base() -> ApplicationBuilder {
             routing.web(|route| {
                 route.get("/tickets/{serial}/apple-wallet", apple_wallet);
                 route.get("/tickets/{serial}/google-wallet", google_wallet);
+                route.get("/events/{event_id}/postpone", postpone);
+                route.get("/tickets/{serial}/rename", rename);
             });
         })
         .with_envs([
@@ -990,4 +1010,155 @@ async fn concurrent_registrations_of_one_device_both_succeed(app: Application) {
     assert_eq!(statuses, [200, 201]);
     app.assert_database_count("mobile_pass_apple_registrations", 1)
         .await;
+}
+
+fn event_starts_sent_to_google(http: &client::HttpFake) -> Vec<Value> {
+    http.sent()
+        .into_iter()
+        .filter(|request| request.url().contains("eventTicketClass"))
+        .map(|request| request.json::<Value>().unwrap()["dateTime"]["start"].clone())
+        .collect()
+}
+
+#[laravel::test(app = create)]
+async fn a_model_loaded_before_an_event_change_does_not_undo_it(_app: Application) {
+    let mut pass = ticket("Ana López", "TICKET-0021").save().await.unwrap();
+    let http = google_fake()
+        .with("walletobjects.googleapis.com/*", json!({}))
+        .prevent_stray_requests();
+    MobilePass::update_event(EVENT_ID, |event| {
+        event.start_date = date("2026-12-20T20:30:00-06:00[-06:00]");
+    })
+    .await
+    .unwrap();
+
+    pass.google_wallet_url().await.unwrap();
+    pass.update_ticket(|ticket| ticket.attendee_name = "Ana María López".to_owned())
+        .await
+        .unwrap();
+
+    let stored = MobilePass::find_by_serial_number(&pass.serial_number)
+        .await
+        .unwrap()
+        .unwrap();
+    let start = date("2026-12-20T20:30:00-06:00[-06:00]");
+    assert_eq!(stored.content.event.start_date, start);
+    assert_eq!(stored.content.attendee_name, "Ana María López");
+    assert_eq!(pass.content.event.start_date, start);
+    let sent = event_starts_sent_to_google(&http);
+    assert_eq!(sent, ["2026-12-20T20:30:00-06:00"; 2], "{sent:?}");
+}
+
+#[laravel::test(app = create)]
+async fn the_web_service_limits_multipart_bodies_too(app: Application) {
+    let boundary = "boundary";
+    let body = format!(
+        "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"file.bin\"\r\n\r\n{}\r\n--{boundary}--\r\n",
+        "a".repeat(17 * 1024),
+    );
+
+    app.post("/mobile-pass/v1/log")
+        .header(
+            "content-type",
+            format!("multipart/form-data; boundary={boundary}"),
+        )
+        .body(body)
+        .await
+        .assert_status(413);
+}
+
+#[laravel::test]
+async fn a_saved_change_is_not_an_error_when_apple_cannot_be_told() {
+    let app = create_unconfigured();
+    app.scope(async || {
+        let pass = ticket("Ana López", "TICKET-0022").save().await.unwrap();
+        laravel::db::query!(
+            "INSERT INTO mobile_pass_apple_registrations (mobile_pass_id, device_library_identifier, push_token, created_at, updated_at) VALUES ({pass.id}, 'phone1', 'dddd01', '2026-01-01 00:00:00+00:00', '2026-01-01 00:00:00+00:00')"
+        )
+        .statement()
+        .await
+        .unwrap();
+
+        let report = MobilePass::update_event(EVENT_ID, |event| {
+            event.venue_name = "Teatro Nacional".to_owned();
+        })
+        .await
+        .unwrap();
+
+        assert_eq!(report.passes, 1);
+        assert_eq!(report.apple_failed, 1);
+        assert!(!report.is_complete());
+    })
+    .await;
+}
+
+#[laravel::test(app = create)]
+async fn google_errors_say_why(_app: Application) {
+    let pass = ticket("Ana López", "TICKET-0023").save().await.unwrap();
+    let refused = client::FakeResponse::default().status(400).json(json!({
+        "error": { "code": 400, "message": format!("Invalid venue.\n{}", "x".repeat(5000)) },
+    }));
+    let _http = google_fake()
+        .with("walletobjects.googleapis.com/*", refused)
+        .prevent_stray_requests();
+
+    let error = pass.google_wallet_url().await.unwrap_err().to_string();
+
+    assert!(
+        error.contains("returned 400 Bad Request: Invalid venue. xxx"),
+        "{error}"
+    );
+    assert!(error.len() < 500, "{error}");
+}
+
+#[laravel::test(app = create)]
+async fn a_refused_service_account_says_why(_app: Application) {
+    let pass = ticket("Ana López", "TICKET-0024").save().await.unwrap();
+    let refused = client::FakeResponse::default().status(400).json(json!({
+        "error": "invalid_grant",
+        "error_description": "Invalid JWT Signature.",
+    }));
+    let _http = client::fake()
+        .with("oauth2.googleapis.com/token", refused)
+        .prevent_stray_requests();
+
+    let error = pass.google_wallet_url().await.unwrap_err().to_string();
+
+    assert!(
+        error.contains("(400 Bad Request): Invalid JWT Signature."),
+        "{error}"
+    );
+}
+
+#[laravel::test(app = create_unconfigured)]
+async fn handlers_update_tickets(app: Application) {
+    let pass = ticket("Ana López", "TICKET-0025").save().await.unwrap();
+
+    app.get(format!("/events/{EVENT_ID}/postpone"))
+        .await
+        .assert_ok();
+    app.get(format!("/tickets/{}/rename", pass.serial_number))
+        .await
+        .assert_ok();
+
+    let stored = MobilePass::find_by_serial_number(&pass.serial_number)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(stored.content.attendee_name, "Ana María López");
+    assert_eq!(
+        stored.content.event.start_date,
+        date("2026-12-20T20:30:00-06:00[-06:00]")
+    );
+}
+
+#[test]
+fn an_event_change_only_needs_to_be_send() {
+    fn assert_send(_: impl Send) {}
+    let calls = std::cell::Cell::new(0);
+
+    assert_send(MobilePass::update_event(EVENT_ID, move |event| {
+        calls.set(calls.get() + 1);
+        event.name.clear();
+    }));
 }
