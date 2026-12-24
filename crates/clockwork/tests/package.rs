@@ -43,6 +43,15 @@ fn configure() -> ApplicationBuilder {
                     tracing::warn!("Stock is low");
                     "logged"
                 });
+                // As the PostgreSQL driver does for each query.
+                route.get("/driver-log", async || {
+                    log::debug!(
+                        target: "tokio_postgres::query",
+                        "executing statement s1 with parameters: [[REDACTED]]"
+                    );
+                    log::info!(target: "tokio_postgres::connection", "NOTICE: table exists");
+                    "logged"
+                });
                 route.get(
                     "/slow/{name}",
                     async |Params(name): Params<String>| -> laravel::Result<String> {
@@ -288,6 +297,17 @@ async fn the_logs_of_a_request_appear(app: Application) {
         )
         .assert_json_fragment(json!({ "message": "Stock is low", "level": "warning" }));
     assert!(request["log"][0]["time"].as_f64().unwrap() >= request["time"].as_f64().unwrap());
+}
+
+#[laravel::test(app = create)]
+async fn the_queries_a_database_driver_logs_are_not_log_entries(app: Application) {
+    install_process_logger_once(&app);
+    local_disk();
+
+    let id = clockwork_id_of(&app, "/driver-log").await;
+    let request = metadata(&app, &id).await;
+
+    assert_eq!(messages(&request), ["NOTICE: table exists"]);
 }
 
 #[laravel::test(app = create)]
