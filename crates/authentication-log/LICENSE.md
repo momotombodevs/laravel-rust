@@ -1,5 +1,6 @@
 The MIT License (MIT)
 
+Copyright (c) Anthony Rappa (rappasoft/laravel-authentication-log)
 Copyright (c) 2026 Carlos Manuel Duarte Lopez
 
 Permission is hereby granted, free of charge, to any person obtaining a copy

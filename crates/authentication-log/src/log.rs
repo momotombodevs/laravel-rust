@@ -15,27 +15,35 @@ use crate::notifications::{AuthenticationLogRecipients, FailedLogin, NewDevice, 
 /// Laravel Rust 0.2 has no authentication events, so call it from your login and logout
 /// handlers:
 ///
-/// ```ignore
+/// ```no_run
 /// use laravel::auth::Auth;
+/// use laravel::db::col;
 /// use laravel::prelude::*;
+/// use laravel::validation::{ValidRequest, invalid};
 /// use laravel_authentication_log::AuthenticationLog;
 ///
 /// pub async fn login(auth: Auth<User>, login: ValidRequest<Login>) -> laravel::Result<Redirect> {
-///     match auth.validate(&login.email, &login.password).await? {
-///         Some(user) => {
-///             auth.login(&user).await?;
-///             AuthenticationLog::login(login.request(), user.id).await?;
+///     let Some(user) = auth.validate(&login.email, &login.password).await? else {
+///         let account = User::query().filter(col("email").eq(&login.email)).first().await?;
+///         AuthenticationLog::failed(login.request(), account.map(|user| user.id)).await?;
 ///
-///             Ok(Redirect::intended(dashboard::show, ()))
-///         }
-///         None => {
-///             let known = User::query().filter(col("email").eq(&login.email)).first().await?;
-///             AuthenticationLog::failed(login.request(), known.map(|user| user.id)).await?;
+///         invalid!(email => "These credentials do not match our records.");
+///     };
 ///
-///             invalid!(email => "These credentials do not match our records.");
-///         }
-///     }
+///     auth.login(&user).remember(login.remember).await?;
+///     AuthenticationLog::login(login.request(), user.id).await?;
+///
+///     Ok(Redirect::intended(dashboard::show, ()))
 /// }
+/// # use laravel::auth::{Authenticatable, RememberToken};
+/// # use laravel::hash::{Password, PasswordHash};
+/// # #[laravel::model::model]
+/// # #[derive(Authenticatable)]
+/// # pub struct User { id: i64, email: String, #[serde(skip)] password: PasswordHash, #[serde(skip)] remember_token: Option<RememberToken> }
+/// # #[laravel::input]
+/// # #[validate(anyone)]
+/// # pub struct Login { email: String, password: Password, remember: bool }
+/// # mod dashboard { pub async fn show() -> &'static str { "" } }
 /// ```
 ///
 /// User IDs are `i64`, the type of an `id()` column and of a model's ID.

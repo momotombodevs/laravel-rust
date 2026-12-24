@@ -21,6 +21,10 @@ include = [
     "/CHANGELOG.md",
 ]
 
+# docs.rs builds the crate on its own, and the `database` feature needs a driver to compile.
+[package.metadata.docs.rs]
+features = ["laravel-rust/database-sqlite"]
+
 [package.metadata.release]
 verify = false
 
