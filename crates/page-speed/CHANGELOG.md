@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.1 - 2026-12-24
 
 - Fixed: `remove_comments` keeps the comments that mark Vue's teleports (`<!--teleport start-->`), which Vue reads when it takes over server-rendered markup.
 - Fixed: `collapse_whitespace` leaves alone elements that show their whitespace: Tailwind's `whitespace-pre*` and `whitespace-break-spaces` classes, and `white-space` in a `style` attribute. It joined their lines.
