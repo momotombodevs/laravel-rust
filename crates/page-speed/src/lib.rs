@@ -3,17 +3,23 @@
 //!
 //! A Rust port of [`renatomarinho/laravel-page-speed`](https://github.com/renatomarinho/laravel-page-speed).
 //!
-//! ```ignore
-//! Application::configure()
+//! ```no_run
+//! use laravel::Application;
+//! use laravel_page_speed::{PageSpeedServiceProvider, page_speed};
+//!
+//! let app = Application::configure()
 //!     .with_providers(|providers| {
-//!         providers.add(laravel_page_speed::PageSpeedServiceProvider);
+//!         providers.add(PageSpeedServiceProvider);
 //!     })
 //!     .with_middleware(|middleware, _| {
 //!         middleware.web(|web| {
-//!             web.append(laravel_page_speed::page_speed);
+//!             web.append(page_speed);
 //!         });
-//!     })
+//!     });
+//! # let _ = app;
 //! ```
+//!
+//! With Inertia, add the middleware before the Inertia middleware, which renders the page.
 //!
 //! Only complete `text/html` responses with status 200 are changed. Everything else, including
 //! streamed responses, Inertia responses and compressed responses, passes through untouched.

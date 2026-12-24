@@ -3,11 +3,14 @@ use laravel::foundation::ServiceProvider;
 
 /// Registers the package's configuration with a Laravel application.
 ///
-/// ```ignore
-/// Application::configure()
-///     .with_providers(|providers| {
-///         providers.add(laravel_page_speed::PageSpeedServiceProvider);
-///     })
+/// ```no_run
+/// use laravel::Application;
+/// use laravel_page_speed::PageSpeedServiceProvider;
+///
+/// let app = Application::configure().with_providers(|providers| {
+///     providers.add(PageSpeedServiceProvider);
+/// });
+/// # let _ = app;
 /// ```
 ///
 /// The provider only loads the `PAGE_SPEED_*` settings. The middleware run only where the
