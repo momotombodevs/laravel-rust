@@ -43,6 +43,15 @@ fn configure() -> ApplicationBuilder {
                     tracing::warn!("Stock is low");
                     "logged"
                 });
+                route.get("/busy", async || -> laravel::Result<&'static str> {
+                    for number in 1..=5 {
+                        tracing::info!("line {number}");
+                    }
+                    for _ in 0..3 {
+                        db::query!("SELECT 41 + 1").scalar::<i64>().await?;
+                    }
+                    Ok("busy")
+                });
                 route.get(
                     "/slow/{name}",
                     async |Params(name): Params<String>| -> laravel::Result<String> {
@@ -83,6 +92,10 @@ fn keeping_two() -> Application {
     configure()
         .with_env("CLOCKWORK_STORAGE_MAX_REQUESTS", "2")
         .create()
+}
+
+fn keeping_two_entries() -> Application {
+    configure().with_env("CLOCKWORK_MAX_ENTRIES", "2").create()
 }
 
 fn production_with_debug() -> Application {
@@ -290,6 +303,36 @@ async fn the_logs_of_a_request_appear(app: Application) {
     assert!(request["log"][0]["time"].as_f64().unwrap() >= request["time"].as_f64().unwrap());
 }
 
+#[laravel::test(app = keeping_two_entries)]
+async fn the_log_says_how_many_entries_were_left_out(app: Application) {
+    install_process_logger_once(&app);
+    local_disk();
+
+    let id = clockwork_id_of(&app, "/busy").await;
+    let request = metadata(&app, &id).await;
+
+    assert_eq!(request["databaseQueriesCount"], 2);
+    let messages = messages(&request);
+    assert_eq!(messages[..2], ["line 1", "line 2"]);
+    let [notice] = messages[2..] else {
+        panic!("expected one notice: {messages:?}");
+    };
+    assert!(notice.contains("3 log entries"), "{notice}");
+    assert!(notice.contains("CLOCKWORK_MAX_ENTRIES"), "{notice}");
+    assert!(notice.contains("queries"), "{notice}");
+    assert_eq!(request["log"][2]["level"], "warning");
+}
+
+#[laravel::test(app = create)]
+async fn a_request_within_the_limit_has_no_notice(app: Application) {
+    install_process_logger_once(&app);
+    local_disk();
+
+    let id = clockwork_id_of(&app, "/busy").await;
+
+    assert_eq!(messages(&metadata(&app, &id).await).len(), 5);
+}
+
 #[laravel::test(app = create)]
 async fn concurrent_requests_keep_their_own_queries_and_logs(app: Application) {
     install_process_logger_once(&app);
@@ -424,6 +467,31 @@ async fn the_extension_can_walk_to_the_next_and_previous_requests(app: Applicati
         .assert_json(json!({ "id": ids[2] }));
 }
 
+// The extension polls `next` for the commands, jobs and tests that ran since the last request.
+#[laravel::test(app = create)]
+async fn lists_of_other_types_have_no_requests(app: Application) {
+    local_disk();
+    let first = clockwork_id_of(&app, "/users").await;
+    app.travel(1.seconds());
+    let second = clockwork_id_of(&app, "/users").await;
+
+    for (path, found) in [
+        (
+            format!("{first}/next?type%5B%5D=command&type%5B%5D=queue-job&type%5B%5D=test"),
+            0,
+        ),
+        (format!("{first}/next?type[]=command"), 0),
+        (format!("{first}/next?type[]=command&type[]=request"), 1),
+        (format!("{first}/next?other=command"), 1),
+        (format!("{second}/previous/5?type[]=test"), 0),
+        (format!("{second}/previous/5?type[]=request"), 1),
+    ] {
+        let response = app.get(format!("/__clockwork/{path}")).await;
+        response.assert_ok();
+        assert_eq!(response.json().as_array().unwrap().len(), found, "{path}");
+    }
+}
+
 #[laravel::test(app = keeping_two)]
 async fn storage_keeps_only_the_newest_requests(app: Application) {
     let disk = local_disk();
@@ -551,6 +619,195 @@ async fn the_extension_logs_in_with_the_password_and_reads_with_the_token(app: A
         .await
         .assert_ok()
         .assert_json(json!({ "id": id }));
+}
+
+#[laravel::test(app = with_password)]
+async fn a_token_the_application_did_not_issue_is_refused(app: Application) {
+    local_disk();
+    let id = clockwork_id_of(&app, "/users").await;
+
+    // A bcrypt hash of the right password, which anyone who guesses it could make.
+    for forged in [
+        "$2y$04$sKFtVPp8j3Vf.ZynuphXP.oIBDaabXP7z1ehvkAm9SJIUnfOFDDPm",
+        "hunter2",
+        "",
+    ] {
+        app.get(format!("/__clockwork/{id}"))
+            .header("x-clockwork-auth", forged)
+            .await
+            .assert_forbidden();
+    }
+}
+
+fn php_style_password() -> Application {
+    configure()
+        .with_envs([
+            ("CLOCKWORK_AUTHENTICATION", "true"),
+            ("CLOCKWORK_AUTHENTICATION_PASSWORD", "hunter2"),
+        ])
+        .create()
+}
+
+#[laravel::test(app = php_style_password)]
+async fn the_php_packages_variables_set_the_password(app: Application) {
+    app.post("/__clockwork/auth")
+        .json(json!({ "password": "true" }))
+        .await
+        .assert_forbidden();
+    app.post("/__clockwork/auth")
+        .json(json!({ "password": "hunter2" }))
+        .await
+        .assert_ok();
+}
+
+fn authentication_off() -> Application {
+    configure()
+        .with_env("CLOCKWORK_AUTHENTICATION", "false")
+        .create()
+}
+
+#[laravel::test(app = authentication_off)]
+async fn authentication_false_asks_for_no_password(app: Application) {
+    local_disk();
+    let id = clockwork_id_of(&app, "/users").await;
+
+    assert_eq!(metadata(&app, &id).await["uri"], "/users");
+}
+
+#[laravel::test]
+async fn authentication_true_without_a_password_stops_the_application() {
+    let error = configure()
+        .with_env("CLOCKWORK_AUTHENTICATION", "true")
+        .create()
+        .boot()
+        .await
+        .expect_err("booting should fail")
+        .to_string();
+
+    assert!(
+        error.contains("CLOCKWORK_AUTHENTICATION_PASSWORD"),
+        "{error}"
+    );
+}
+
+#[laravel::test]
+async fn authentication_true_without_a_password_is_fine_while_clockwork_is_off() {
+    configure()
+        .with_envs([
+            ("CLOCKWORK_AUTHENTICATION", "true"),
+            ("APP_ENV", "production"),
+        ])
+        .create()
+        .boot()
+        .await
+        .unwrap();
+}
+
+#[laravel::test]
+async fn debug_mode_turns_it_on_only_in_development_environments() {
+    for (environment, records) in [
+        ("local", true),
+        ("testing", true),
+        ("development", true),
+        ("dev", true),
+        ("staging", false),
+        ("preview", false),
+        ("prod", false),
+        ("live", false),
+        ("Production", false),
+    ] {
+        let app = configure().with_env("APP_ENV", environment).create();
+
+        let response = app
+            .scope(async || {
+                local_disk();
+                app.get("/users").await
+            })
+            .await;
+
+        let recorded = response.header("x-clockwork-id").is_some();
+        assert_eq!(recorded, records, "{environment}");
+    }
+}
+
+#[laravel::test]
+async fn clockwork_enable_turns_it_on_in_other_environments_but_not_in_production() {
+    for (environment, records) in [
+        ("staging", true),
+        ("preview", true),
+        ("prod", false),
+        ("live", false),
+        ("Production", false),
+        ("PROD", false),
+    ] {
+        let app = configure()
+            .with_envs([("APP_ENV", environment), ("CLOCKWORK_ENABLE", "true")])
+            .create();
+
+        let response = app
+            .scope(async || {
+                local_disk();
+                app.get("/users").await
+            })
+            .await;
+
+        let recorded = response.header("x-clockwork-id").is_some();
+        assert_eq!(recorded, records, "{environment}");
+    }
+}
+
+#[laravel::test(app = create)]
+async fn urls_in_headers_lose_their_query_string(app: Application) {
+    let disk = local_disk();
+
+    let response = app
+        .get("/users?token=super-secret")
+        .header(
+            "referer",
+            "https://shop.test/reset?token=super-secret&page=2#super-secret",
+        )
+        .header("x-original-url", "/users?token=super-secret")
+        .header("cf-access-jwt-assertion", "super-secret")
+        .header("sec-ch-ua-mobile", "?1")
+        .await;
+    let id = response.header("x-clockwork-id").unwrap().to_owned();
+
+    let request = metadata(&app, &id).await;
+    assert_eq!(
+        request["headers"]["referer"],
+        json!(["https://shop.test/reset"])
+    );
+    assert_eq!(request["headers"]["x-original-url"], json!(["/users"]));
+    assert_eq!(request["headers"]["sec-ch-ua-mobile"], json!(["?1"]));
+    let stored = disk.get(&format!("clockwork/{id}.json")).await.unwrap();
+    assert!(!String::from_utf8_lossy(&stored).contains("super-secret"));
+}
+
+#[laravel::test(app = create)]
+async fn a_damaged_file_does_not_hide_the_other_requests(app: Application) {
+    let disk = local_disk();
+    let first = clockwork_id_of(&app, "/users").await;
+    app.travel(1.seconds());
+    let second = clockwork_id_of(&app, "/users").await;
+    app.travel(1.seconds());
+    let damaged = clockwork_id_of(&app, "/users").await;
+    disk.put(&format!("clockwork/{damaged}.json"), r#"{"id":"#)
+        .await
+        .unwrap();
+
+    let next = app.get(format!("/__clockwork/{first}/next")).await;
+
+    next.assert_ok();
+    let ids = next.json();
+    assert_eq!(ids.as_array().unwrap().len(), 1);
+    assert_eq!(ids[0]["id"], second.as_str());
+    app.get("/__clockwork/latest")
+        .await
+        .assert_ok()
+        .assert_json(json!({ "id": second }));
+    app.get(format!("/__clockwork/{damaged}"))
+        .await
+        .assert_not_found();
 }
 
 #[laravel::test(app = create)]

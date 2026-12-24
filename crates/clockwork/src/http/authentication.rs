@@ -1,11 +1,14 @@
 use laravel::config::Section;
-use laravel::hash;
+use laravel::crypt;
 use laravel::http::{Json, Next, Request, Response, StatusCode, middleware};
 use serde_json::json;
 
 use crate::config::ClockworkConfig;
 
 const TOKEN_HEADER: &str = "x-clockwork-auth";
+
+// Sets a token apart from anything else the application encrypts with its key.
+const TOKEN_PURPOSE: &str = "laravel-clockwork token:";
 
 #[laravel::input]
 pub(crate) struct Credentials {
@@ -22,7 +25,7 @@ pub(crate) async fn require_clockwork_token(
         return next.run(request).await;
     };
     let token = request.header(TOKEN_HEADER).unwrap_or_default();
-    if !token.is_empty() && hash::check(secret, token).await {
+    if is_token_for(secret, token) {
         return next.run(request).await;
     }
     authentication_required("Authentication required.")
@@ -43,8 +46,19 @@ pub async fn authenticate(
     if !same_secret(password.as_bytes(), secret.as_bytes()) {
         return Ok(authentication_required("The password is incorrect."));
     }
-    let token = hash::make(secret).await?;
-    Ok(Response::new(Json(json!({ "token": token.as_str() }))))
+    let token = crypt::encrypt_string(&format!("{TOKEN_PURPOSE}{secret}"))?;
+    Ok(Response::new(Json(json!({ "token": token }))))
+}
+
+/// Whether the application issued this token for the current password. Only it can: the PHP
+/// package accepts any bcrypt hash of the password, so a client can make its own to try passwords
+/// past the login's limit, or to keep the server busy with an expensive one.
+fn is_token_for(secret: &str, token: &str) -> bool {
+    crypt::decrypt_string(token).is_ok_and(|token| {
+        token
+            .strip_prefix(TOKEN_PURPOSE)
+            .is_some_and(|password| same_secret(password.as_bytes(), secret.as_bytes()))
+    })
 }
 
 fn authentication_required(message: &str) -> Response {

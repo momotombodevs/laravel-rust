@@ -18,7 +18,7 @@ No. The package speaks the protocol of Clockwork 5.3.5, so the same Clockwork ex
 
 ### Can I use it in production?
 
-It is not meant for production. It stays off when `APP_ENV` is `production` unless you set `CLOCKWORK_ALLOW_PRODUCTION=true`, and anyone who can reach `/__clockwork` can read what it recorded unless you set `CLOCKWORK_AUTHENTICATION`.
+It is not meant for production. It stays off when `APP_ENV` is `production`, `prod` or `live` unless you set `CLOCKWORK_ALLOW_PRODUCTION=true`, and anyone who can reach `/__clockwork` can read what it recorded unless you set `CLOCKWORK_AUTHENTICATION`.
 
 ### Why don't I see my database queries?
 
