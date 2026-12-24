@@ -477,6 +477,26 @@ fn configure() -> ApplicationBuilder {
                         .merge()?;
                     Ok(merged.inline())
                 });
+                route.get(
+                    "/merged/inline/quotes",
+                    async || -> laravel::Result<Download> {
+                        let merged = PdfMerger::new()
+                            .file_name("a\"b\\c.pdf")
+                            .add_bytes(pdf("A", 1), Pages::All)?
+                            .merge()?;
+                        Ok(merged.inline())
+                    },
+                );
+                route.get(
+                    "/merged/inline/accents",
+                    async || -> laravel::Result<Download> {
+                        let merged = PdfMerger::new()
+                            .file_name("Año 2026.pdf")
+                            .add_bytes(pdf("A", 1), Pages::All)?
+                            .merge()?;
+                        Ok(merged.inline())
+                    },
+                );
             });
         })
 }
@@ -515,6 +535,18 @@ async fn shows_the_merged_pdf_in_the_browser(app: Application) {
             "content-disposition",
             "inline; filename=\"Expediente 7.pdf\"",
         );
+}
+
+#[laravel::test(app = create)]
+async fn the_inline_name_keeps_accents_and_escapes_quotes(app: Application) {
+    app.get("/merged/inline/accents").await.assert_header(
+        "content-disposition",
+        "inline; filename=\"Ano 2026.pdf\"; filename*=UTF-8''A%C3%B1o%202026.pdf",
+    );
+    app.get("/merged/inline/quotes").await.assert_header(
+        "content-disposition",
+        "inline; filename=\"a_b_c.pdf\"; filename*=UTF-8''a%22b%5Cc.pdf",
+    );
 }
 
 #[laravel::test(app = create)]
