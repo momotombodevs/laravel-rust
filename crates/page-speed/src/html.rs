@@ -94,7 +94,7 @@ pub(crate) fn optimize(
     let mut rewriter = Rewriter {
         html,
         optimizations,
-        trims_urls: optimizations.trim_urls && page.secure,
+        trims_urls: optimizations.trim_urls && page.secure && !has_insecure_base(&markup),
         prefetch,
         out: Vec::with_capacity(html.len()),
         text: Vec::new(),
@@ -439,6 +439,19 @@ fn opens_revealed_conditional(comment: &[u8]) -> bool {
     comment.starts_with(b"[if") && comment.ends_with(b"<!")
 }
 
+/// Whether `//host` may mean `http://host`, because the page's URLs are relative to a `<base>` that
+/// isn't HTTPS.
+fn has_insecure_base(markup: &[Markup]) -> bool {
+    markup.iter().any(|item| match &item.kind {
+        Kind::StartTag(tag) if tag.name == b"base" => {
+            tag.decoded_value(b"href").is_some_and(|href| {
+                href.contains(&b':') && strip_prefix_ignoring_case(href, b"https:").is_none()
+            })
+        }
+        _ => false,
+    })
+}
+
 fn hosts_to_prefetch(markup: &[Markup], own_host: &str) -> Vec<String> {
     let tags = || {
         markup.iter().filter_map(|item| match &item.kind {
@@ -592,6 +605,29 @@ mod tests {
         let html = "<!--teleport start--><p>a</p><!--teleport end--><!--teleport start anchor--><!--teleport anchor-->";
 
         assert_eq!(run(Optimizations::REMOVE_COMMENTS, html), html);
+    }
+
+    #[test]
+    fn keeps_https_in_urls_when_the_base_is_not_https() {
+        for base in [
+            "http://example.com/",
+            " HTTP://example.com/",
+            "ht\ntp://example.com/",
+        ] {
+            let html = format!("<base href=\"{base}\"><a href=\"https://example.org/x\">x</a>");
+
+            assert_eq!(run_on(HTTPS, Optimizations::TRIM_URLS, &html), html);
+        }
+        for base in ["/shop/", "//example.com/"] {
+            assert_eq!(
+                run_on(
+                    HTTPS,
+                    Optimizations::TRIM_URLS,
+                    &format!("<base href=\"{base}\"><a href=\"https://example.org/x\">x</a>")
+                ),
+                format!("<base href=\"{base}\"><a href=\"//example.org/x\">x</a>")
+            );
+        }
     }
 
     #[test]
