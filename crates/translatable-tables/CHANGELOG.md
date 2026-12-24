@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.1 - 2026-12-24
 
 - Security: `save_translations` writes to the connection the model was read from. With several databases, such as one per tenant, it wrote to the default one, and could overwrite the translation of another model with the same key.
 - Fixed: translations with a `Uuid` or `Ulid` key are saved. The insert failed because the key was missing.
