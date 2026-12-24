@@ -70,6 +70,9 @@ pub trait TranslationQueries: Sized {
     /// Orders the models by `attribute` of their translation in the current locale. Models
     /// without a translation in that locale come last on every database.
     ///
+    /// The query can be paginated with `paginate` and `simple_paginate`. `cursor_paginate` returns
+    /// an error, because it orders by the model's own columns only.
+    ///
     /// # Errors
     ///
     /// The errors of [`where_translation`](Self::where_translation) and of [`Locale::current`].

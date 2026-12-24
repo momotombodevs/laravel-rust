@@ -40,10 +40,15 @@ There is no driver to choose: the crate uses the database driver your applicatio
 Register the service provider in `src/app.rs`. It reads the `TRANSLATABLE_TABLES_*` settings and refuses to boot when they don't agree with each other:
 
 ```rust
-Application::configure()
-    .with_providers(|providers| {
-        providers.add(laravel_translatable_tables::TranslatableTablesServiceProvider);
+use laravel::Application;
+use laravel::foundation::ApplicationBuilder;
+use laravel_translatable_tables::TranslatableTablesServiceProvider;
+
+pub fn configure() -> ApplicationBuilder {
+    Application::configure().with_providers(|providers| {
+        providers.add(TranslatableTablesServiceProvider);
     })
+}
 ```
 
 ## The translations table
@@ -120,7 +125,7 @@ post.translation(&spanish).await?;          // follows TRANSLATABLE_TABLES_USE_F
 post.has_translation(&spanish).await?;      // bool
 ```
 
-Each call runs one query. When the translations are loaded with `with_translations`, the calls read the loaded rows and run none, so a list of 50 posts costs 2 queries, not 51:
+Each call runs one query, and `translate_or_default` and `translation` run a second one when they fall back. When the translations are loaded with `with_translations`, the calls read the loaded rows and run none, so a list of 50 posts costs 2 queries, not 51:
 
 ```rust
 let posts = Post::query().with(Post::with_translations()?).get().await?;
@@ -141,7 +146,9 @@ post.save_translations(
 .await?;
 ```
 
-Every attribute is checked before any SQL runs, and all locales are written in one transaction: either every row is saved or none is. Saving again updates the row of that locale (the unique index makes it an upsert) and leaves the attributes you didn't set as they were. When the translation model has `created_at` and `updated_at`, they are filled in.
+Every attribute is checked before any SQL runs, and all locales are written in one transaction: either every row is saved or none is. Saving again updates the row of that locale (the unique index makes it an upsert) and leaves the attributes you didn't set as they were. When the translation model has `created_at` and `updated_at`, they are filled in, and a `Uuid` or `Ulid` key is generated.
+
+With several databases, the translations are saved where the reading methods look for them: on the connection the post was read from, unless the translation model names its own with `#[model(connection = "..")]`.
 
 ## Filtering and ordering
 
@@ -154,7 +161,7 @@ Post::query().where_translation_in(&Locale::parse("es")?, "title", "Hola")?;
 Post::query().order_by_translation("title", Direction::Asc)?;           // current locale
 ```
 
-`where_translation` keeps the models with a matching translation (an `exists` subquery, so no duplicates). `order_by_translation` orders by the column in the current locale and puts models without that translation last, in both directions.
+`where_translation` keeps the models with a matching translation (an `exists` subquery, so no duplicates). `order_by_translation` orders by the column in the current locale and puts models without that translation last, in both directions. Paginate that order with `paginate` or `simple_paginate`: `cursor_paginate` only orders by the model's own columns, and returns an error.
 
 ## The current locale
 
@@ -184,14 +191,13 @@ pub async fn set_locale(request: Request, next: Next) -> laravel::Result<Respons
 | `TRANSLATABLE_TABLES_FALLBACK_LOCALE` | none | The locale `translate_or_default` falls back to. It must be one of the locales. |
 | `TRANSLATABLE_TABLES_USE_FALLBACK` | `false` | Whether `translation` falls back. Needs a fallback locale. |
 
-Override them in `src/app.rs`:
+To set them in code, add this to `configure()` in `src/app.rs`:
 
 ```rust
-Application::configure()
-    .with_config(|config, _| {
-        let translatable = config.section_mut::<laravel_translatable_tables::TranslatableTablesConfig>();
-        translatable.locales = vec!["en".into(), "es".into()];
-    })
+.with_config(|config, _| {
+    let translatable = config.section_mut::<laravel_translatable_tables::TranslatableTablesConfig>();
+    translatable.locales = vec!["en".into(), "es".into()];
+})
 ```
 
 ## Coming from PHP
@@ -230,6 +236,7 @@ What the framework offers, read in the laravel-rust 0.2 sources and docs, decide
 
 ## Limitations
 
+- A translation model with a `String` key can't be saved, because nothing generates one. Use an integer, `Uuid` or `Ulid` key.
 - Integer parent keys only for `translations_table`; other keys need a hand-written migration.
 - No automatic translated attributes on the model itself (PHP's `$post->title`): read them from the translation.
 - No locale-country fallback (`es-MX` to `es`), no per-attribute fallback, and no `translatedAttributes` in JSON output.

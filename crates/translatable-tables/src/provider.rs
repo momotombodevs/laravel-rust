@@ -7,11 +7,14 @@ use crate::config::TranslatableTablesConfig;
 /// Loads the `TRANSLATABLE_TABLES_*` settings into a Laravel application, and stops the
 /// application from starting when they are inconsistent.
 ///
-/// ```ignore
-/// Application::configure()
-///     .with_providers(|providers| {
-///         providers.add(laravel_translatable_tables::TranslatableTablesServiceProvider);
-///     })
+/// ```no_run
+/// use laravel::Application;
+/// use laravel_translatable_tables::TranslatableTablesServiceProvider;
+///
+/// let app = Application::configure().with_providers(|providers| {
+///     providers.add(TranslatableTablesServiceProvider);
+/// });
+/// # let _ = app;
 /// ```
 #[derive(Debug, Clone, Copy, Default)]
 pub struct TranslatableTablesServiceProvider;
