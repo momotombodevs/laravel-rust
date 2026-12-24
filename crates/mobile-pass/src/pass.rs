@@ -375,20 +375,23 @@ impl MobilePass {
     ) -> laravel::Result<UpdateReport> {
         let event_id: EventId = event_id.parse()?;
         let event = event_id.as_str();
-        let passes = db::transaction(async move |_| {
+        let (passes, end_date_removed) = db::transaction(async move |_| {
             let mut passes = Self::query()
                 .filter(Self::event_id.eq(event))
                 .order_by(Self::id)
                 .lock_for_update()
                 .get()
                 .await?;
+            let mut end_date_removed = false;
             for pass in &mut passes {
                 let mut content = pass.content.clone();
                 change(&mut content.event);
                 content.validate()?;
+                end_date_removed |=
+                    pass.content.event.end_date.is_some() && content.event.end_date.is_none();
                 update!(pass { content: content }).await?;
             }
-            Ok(passes)
+            Ok((passes, end_date_removed))
         })
         .await?;
 
@@ -396,9 +399,11 @@ impl MobilePass {
             laravel::resolve::<GoogleWallet>().await?.settings(),
             passes.first(),
         ) {
-            (Ok(google), Some(pass)) => {
-                google_outcome(google.update_event(event_id.as_str(), &pass.content).await)
-            }
+            (Ok(google), Some(pass)) => google_outcome(
+                google
+                    .update_event(event_id.as_str(), &pass.content, end_date_removed)
+                    .await,
+            ),
             (Ok(_), None) => GoogleUpdate::NoTickets,
             (Err(error), _) => google_unavailable(error),
         };

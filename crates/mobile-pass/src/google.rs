@@ -248,19 +248,18 @@ impl GoogleSettings {
         Ok(format!("{SAVE_URL}{token}"))
     }
 
-    /// Changes the event, which every ticket shares. An end date that was removed is removed in
-    /// Google Wallet too.
+    /// Changes the event, which every ticket shares. `end_date_removed` says that this change
+    /// removed the end date, so that Google Wallet removes it too.
     pub(crate) async fn update_event(
         &self,
         event_id: &str,
         ticket: &EventTicket,
+        end_date_removed: bool,
     ) -> Result<(), MobilePassError> {
         let class = self.event_ticket_class(event_id, ticket);
         let mut changes = class.clone();
         // A patch leaves alone the fields it doesn't name, and removes the ones it sets to null.
-        if ticket.event.end_date.is_none()
-            && let Some(Value::Object(date_time)) = changes.get_mut("dateTime")
-        {
+        if end_date_removed && let Some(Value::Object(date_time)) = changes.get_mut("dateTime") {
             date_time.insert("end".to_owned(), Value::Null);
         }
         self.upsert(

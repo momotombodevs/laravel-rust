@@ -1308,21 +1308,22 @@ async fn google_gets_an_address_for_a_venue_without_one(_app: Application) {
 
 #[laravel::test(app = create)]
 async fn an_end_date_that_is_removed_is_removed_in_google(_app: Application) {
+    let end = date("2026-12-20T22:00:00-06:00[-06:00]");
     ticket("Ana López", "TICKET-0106")
-        .event_end_date(date("2026-12-20T22:00:00-06:00[-06:00]"))
+        .event_end_date(end.clone())
         .save()
         .await
         .unwrap();
     let http = google_fake()
         .with(
             &format!("{WALLET_API}/eventTicketClass/*"),
-            client::sequence().push(json!({})).push(404),
+            client::sequence().push(json!({})).push(json!({})).push(404),
         )
         .with(&format!("{WALLET_API}/*"), json!({}))
         .prevent_stray_requests();
 
-    for _ in 0..2 {
-        let report = MobilePass::update_event(EVENT_ID, |event| event.end_date = None)
+    for end_date in [None, Some(end), None] {
+        let report = MobilePass::update_event(EVENT_ID, |event| event.end_date = end_date.clone())
             .await
             .unwrap();
         assert!(report.is_complete());
@@ -1332,6 +1333,21 @@ async fn an_end_date_that_is_removed_is_removed_in_google(_app: Application) {
     assert_eq!(patched["dateTime"].get("end"), Some(&Value::Null));
     let created = google_class(&http, "POST");
     assert_eq!(created["dateTime"].get("end"), None);
+}
+
+#[laravel::test(app = create)]
+async fn an_event_that_never_had_an_end_date_sends_none_to_google(_app: Application) {
+    ticket("Ana López", "TICKET-0107").save().await.unwrap();
+    let http = google_fake()
+        .with("walletobjects.googleapis.com/*", json!({}))
+        .prevent_stray_requests();
+
+    MobilePass::update_event(EVENT_ID, |event| event.name = "Moved".into())
+        .await
+        .unwrap();
+
+    let patched = google_class(&http, "PATCH");
+    assert_eq!(patched["dateTime"].get("end"), None);
 }
 
 #[laravel::test(app = create_on_a_sqlite_file)]
