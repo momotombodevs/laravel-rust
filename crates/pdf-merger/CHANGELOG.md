@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.1 - 2026-12-24
 
 - Security: a damaged or crafted PDF can no longer bring back pages that were left out of another document. A reference to an object that doesn't exist could end up naming one of the document merged before it.
 - Security: the values of form fields on pages that were left out are no longer in the merged file.
