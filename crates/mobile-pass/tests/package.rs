@@ -120,6 +120,24 @@ async fn apple_wallet(Params(serial): Params<String>) -> laravel::Result<Downloa
     pass.download().await
 }
 
+async fn postpone(Params(event_id): Params<String>) -> laravel::Result<String> {
+    let report = MobilePass::update_event(&event_id, |event| {
+        event.start_date = date("2026-12-20T20:30:00-06:00[-06:00]");
+    })
+    .await?;
+    Ok(report.passes.to_string())
+}
+
+async fn rename(Params(serial): Params<String>) -> laravel::Result<String> {
+    let mut pass = MobilePass::find_by_serial_number(&serial)
+        .await?
+        .or_abort(404)?;
+    let report = pass
+        .update_ticket(|ticket| ticket.attendee_name = "Ana María López".into())
+        .await?;
+    Ok(report.passes.to_string())
+}
+
 async fn google_wallet(Params(serial): Params<String>) -> laravel::Result<Redirect> {
     let pass = MobilePass::find_by_serial_number(&serial)
         .await?
@@ -137,6 +155,8 @@ fn base() -> ApplicationBuilder {
             routing.web(|route| {
                 route.get("/tickets/{serial}/apple-wallet", apple_wallet);
                 route.get("/tickets/{serial}/google-wallet", google_wallet);
+                route.get("/events/{event_id}/postpone", postpone);
+                route.get("/tickets/{serial}/rename", rename);
             });
         })
         .with_envs([
@@ -1108,4 +1128,37 @@ async fn a_refused_service_account_says_why(_app: Application) {
         error.contains("(400 Bad Request): Invalid JWT Signature."),
         "{error}"
     );
+}
+
+#[laravel::test(app = create_unconfigured)]
+async fn handlers_update_tickets(app: Application) {
+    let pass = ticket("Ana López", "TICKET-0025").save().await.unwrap();
+
+    app.get(format!("/events/{EVENT_ID}/postpone"))
+        .await
+        .assert_ok();
+    app.get(format!("/tickets/{}/rename", pass.serial_number))
+        .await
+        .assert_ok();
+
+    let stored = MobilePass::find_by_serial_number(&pass.serial_number)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(stored.content.attendee_name, "Ana María López");
+    assert_eq!(
+        stored.content.event.start_date,
+        date("2026-12-20T20:30:00-06:00[-06:00]")
+    );
+}
+
+#[test]
+fn an_event_change_only_needs_to_be_send() {
+    fn assert_send(_: impl Send) {}
+    let calls = std::cell::Cell::new(0);
+
+    assert_send(MobilePass::update_event(EVENT_ID, move |event| {
+        calls.set(calls.get() + 1);
+        event.name.clear();
+    }));
 }

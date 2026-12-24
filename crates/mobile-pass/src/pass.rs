@@ -474,7 +474,8 @@ async fn notify_apple(pass_ids: &[i64]) -> laravel::Result<AppleNotifications> {
             return Ok(outcome);
         }
     };
-    let results: Vec<(i64, PushResult)> = stream::iter(&registrations)
+    // Owned items: with borrowed ones the future isn't `Send`, and no handler or job could await it.
+    let results: Vec<(i64, PushResult)> = stream::iter(registrations)
         .map(|registration| {
             let apple = &apple;
             async move { (registration.id, apple.push(&registration.push_token).await) }
