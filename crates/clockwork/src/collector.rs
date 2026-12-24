@@ -2,6 +2,8 @@ use std::future::Future;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use serde_json::Map;
+
 use crate::metadata::{DatabaseQuery, LogEntry};
 
 tokio::task_local! {
@@ -12,6 +14,8 @@ tokio::task_local! {
 pub(crate) struct Collected {
     pub database_queries: Vec<DatabaseQuery>,
     pub log: Vec<LogEntry>,
+    left_out_queries: usize,
+    left_out_log_entries: usize,
 }
 
 #[derive(Debug)]
@@ -57,6 +61,8 @@ impl Collector {
         let mut collected = self.lock();
         if collected.database_queries.len() < self.max_entries {
             collected.database_queries.push(query);
+        } else {
+            collected.left_out_queries += 1;
         }
     }
 
@@ -64,11 +70,37 @@ impl Collector {
         let mut collected = self.lock();
         if collected.log.len() < self.max_entries {
             collected.log.push(entry);
+        } else {
+            collected.left_out_log_entries += 1;
         }
     }
 
+    /// What was collected. When something was left out, the log ends with an entry that says so.
     pub(crate) fn take(&self) -> Collected {
-        std::mem::take(&mut *self.lock())
+        let mut collected = std::mem::take(&mut *self.lock());
+        let left_out: Vec<String> = [
+            (collected.left_out_queries, "queries"),
+            (collected.left_out_log_entries, "log entries"),
+        ]
+        .into_iter()
+        .filter(|(count, _)| *count > 0)
+        .map(|(count, what)| format!("{count} {what}"))
+        .collect();
+        if !left_out.is_empty() {
+            collected.log.push(LogEntry {
+                message: format!(
+                    "Clockwork left out {} of this request: CLOCKWORK_MAX_ENTRIES is {}.",
+                    left_out.join(" and "),
+                    self.max_entries
+                ),
+                exception: None,
+                context: Map::new(),
+                level: "warning",
+                time: self.now(),
+                trace: [],
+            });
+        }
+        collected
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Collected> {

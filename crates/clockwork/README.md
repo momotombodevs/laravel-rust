@@ -56,7 +56,7 @@ Queries come from [`db::listen`](https://laravel.com/rust/docs/database#query-di
 | `CLOCKWORK_AUTHENTICATION_PASSWORD` | unset | The password when `CLOCKWORK_AUTHENTICATION` is `true`. Without it, the application doesn't start while Clockwork is on: there is no default password. |
 | `CLOCKWORK_STORAGE_EXPIRATION` | `10080` (7 days) | Minutes a recorded request is kept before `clockwork:clean` deletes it. |
 | `CLOCKWORK_STORAGE_MAX_REQUESTS` | `100` | How many requests are kept on disk. Recording a new one deletes the oldest past this number. |
-| `CLOCKWORK_MAX_ENTRIES` | `500` | How many queries, and how many log entries, one request keeps. |
+| `CLOCKWORK_MAX_ENTRIES` | `500` | How many queries, and how many log entries, one request keeps. When a request has more, its log ends with a warning that says how many were left out. |
 
 Override them in `src/app.rs` too:
 

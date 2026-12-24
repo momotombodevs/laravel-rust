@@ -43,6 +43,15 @@ fn configure() -> ApplicationBuilder {
                     tracing::warn!("Stock is low");
                     "logged"
                 });
+                route.get("/busy", async || -> laravel::Result<&'static str> {
+                    for number in 1..=5 {
+                        tracing::info!("line {number}");
+                    }
+                    for _ in 0..3 {
+                        db::query!("SELECT 41 + 1").scalar::<i64>().await?;
+                    }
+                    Ok("busy")
+                });
                 route.get(
                     "/slow/{name}",
                     async |Params(name): Params<String>| -> laravel::Result<String> {
@@ -83,6 +92,10 @@ fn keeping_two() -> Application {
     configure()
         .with_env("CLOCKWORK_STORAGE_MAX_REQUESTS", "2")
         .create()
+}
+
+fn keeping_two_entries() -> Application {
+    configure().with_env("CLOCKWORK_MAX_ENTRIES", "2").create()
 }
 
 fn production_with_debug() -> Application {
@@ -290,6 +303,36 @@ async fn the_logs_of_a_request_appear(app: Application) {
     assert!(request["log"][0]["time"].as_f64().unwrap() >= request["time"].as_f64().unwrap());
 }
 
+#[laravel::test(app = keeping_two_entries)]
+async fn the_log_says_how_many_entries_were_left_out(app: Application) {
+    install_process_logger_once(&app);
+    local_disk();
+
+    let id = clockwork_id_of(&app, "/busy").await;
+    let request = metadata(&app, &id).await;
+
+    assert_eq!(request["databaseQueriesCount"], 2);
+    let messages = messages(&request);
+    assert_eq!(messages[..2], ["line 1", "line 2"]);
+    let [notice] = messages[2..] else {
+        panic!("expected one notice: {messages:?}");
+    };
+    assert!(notice.contains("3 log entries"), "{notice}");
+    assert!(notice.contains("CLOCKWORK_MAX_ENTRIES"), "{notice}");
+    assert!(notice.contains("queries"), "{notice}");
+    assert_eq!(request["log"][2]["level"], "warning");
+}
+
+#[laravel::test(app = create)]
+async fn a_request_within_the_limit_has_no_notice(app: Application) {
+    install_process_logger_once(&app);
+    local_disk();
+
+    let id = clockwork_id_of(&app, "/busy").await;
+
+    assert_eq!(messages(&metadata(&app, &id).await).len(), 5);
+}
+
 #[laravel::test(app = create)]
 async fn concurrent_requests_keep_their_own_queries_and_logs(app: Application) {
     install_process_logger_once(&app);
@@ -422,6 +465,31 @@ async fn the_extension_can_walk_to_the_next_and_previous_requests(app: Applicati
     app.get("/__clockwork/latest")
         .await
         .assert_json(json!({ "id": ids[2] }));
+}
+
+// The extension polls `next` for the commands, jobs and tests that ran since the last request.
+#[laravel::test(app = create)]
+async fn lists_of_other_types_have_no_requests(app: Application) {
+    local_disk();
+    let first = clockwork_id_of(&app, "/users").await;
+    app.travel(1.seconds());
+    let second = clockwork_id_of(&app, "/users").await;
+
+    for (path, found) in [
+        (
+            format!("{first}/next?type%5B%5D=command&type%5B%5D=queue-job&type%5B%5D=test"),
+            0,
+        ),
+        (format!("{first}/next?type[]=command"), 0),
+        (format!("{first}/next?type[]=command&type[]=request"), 1),
+        (format!("{first}/next?other=command"), 1),
+        (format!("{second}/previous/5?type[]=test"), 0),
+        (format!("{second}/previous/5?type[]=request"), 1),
+    ] {
+        let response = app.get(format!("/__clockwork/{path}")).await;
+        response.assert_ok();
+        assert_eq!(response.json().as_array().unwrap().len(), found, "{path}");
+    }
 }
 
 #[laravel::test(app = keeping_two)]

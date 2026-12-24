@@ -8,6 +8,8 @@
 - Security: the query string is no longer stored in `Referer` and other headers that repeat a URL, and headers whose name contains `credential` or `jwt` are redacted.
 - Fixed: `CLOCKWORK_AUTHENTICATION=true`, as in the PHP package, takes the password from `CLOCKWORK_AUTHENTICATION_PASSWORD`; it made `true` the password. Without that variable the application doesn't start while Clockwork is on. `false` asks for no password.
 - Fixed: a damaged request file is skipped instead of making the lists that include it answer `500`.
+- Fixed: a request with more queries or log entries than `CLOCKWORK_MAX_ENTRIES` says in its log how many were left out. They disappeared silently.
+- Fixed: `next` and `previous` answer an empty list when `type[]` asks only for commands, queued jobs or tests, as the extension does while it polls. They answered with requests.
 - Added the copyright notice of `itsgoingd/clockwork` to the license.
 
 ## 0.1.0 - 2026-12-07
