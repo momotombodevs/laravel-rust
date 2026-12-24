@@ -82,7 +82,8 @@ impl AuthenticationLog {
     /// With `AUTHENTICATION_LOG_NOTIFY_FAILED` on, a known account's user is sent a
     /// [`FailedLogin`] notification, at most one per `AUTHENTICATION_LOG_FAILED_NOTIFY_WINDOW`
     /// minutes, counted in the application's cache. When the cache or the send fails, the
-    /// error is reported, not returned, and no notification is sent.
+    /// error is reported, not returned, and no notification is sent; the next failed sign-in
+    /// tries again.
     ///
     /// # Errors
     ///
@@ -96,7 +97,7 @@ impl AuthenticationLog {
         if let Some(user_id) = user_id.filter(|_| config.notify_failed) {
             match claim_failed_notification(user_id, config.failed_notify_window).await {
                 Ok(true) => {
-                    notify(
+                    let sent = notify(
                         user_id,
                         FailedLogin {
                             ip_address: device.ip_address,
@@ -105,6 +106,10 @@ impl AuthenticationLog {
                         },
                     )
                     .await;
+                    if !sent {
+                        // Let the next failed attempt send it.
+                        release_failed_notification(user_id).await;
+                    }
                 }
                 Ok(false) => {}
                 Err(error) => laravel::report(error),
@@ -265,9 +270,14 @@ async fn record(
     Ok(login_at)
 }
 
-async fn notify<T: Notification<Recipient>>(user_id: i64, notification: T) {
-    if let Err(error) = send(user_id, notification).await {
-        laravel::report(error);
+/// Sends the notification, and returns whether that worked. A failure is reported.
+async fn notify<T: Notification<Recipient>>(user_id: i64, notification: T) -> bool {
+    match send(user_id, notification).await {
+        Ok(()) => true,
+        Err(error) => {
+            laravel::report(error);
+            false
+        }
     }
 }
 
@@ -282,12 +292,17 @@ async fn send<T: Notification<Recipient>>(user_id: i64, notification: T) -> lara
 async fn claim_failed_notification(user_id: i64, window_minutes: u32) -> laravel::Result<bool> {
     let window = failed_notify_window(&laravel::now(), window_minutes)?;
 
-    cache::add(
-        &format!("authentication_log:failed:{user_id}"),
-        true,
-        window,
-    )
-    .await
+    cache::add(&failed_notification_key(user_id), true, window).await
+}
+
+async fn release_failed_notification(user_id: i64) {
+    if let Err(error) = cache::forget(&failed_notification_key(user_id)).await {
+        laravel::report(error);
+    }
+}
+
+fn failed_notification_key(user_id: i64) -> String {
+    format!("authentication_log:failed:{user_id}")
 }
 
 fn failed_notify_window(now: &ZonedDateTime, minutes: u32) -> Result<Span, AuthenticationLogError> {

@@ -268,6 +268,38 @@ async fn failed_logins_are_notified_when_turned_on() {
 }
 
 #[laravel::test]
+async fn a_failed_login_email_that_is_not_sent_does_not_use_up_the_window() {
+    let lookups = Arc::new(Mutex::new(0));
+    let app = without_recipients()
+        .with_env("AUTHENTICATION_LOG_NOTIFY_FAILED", "true")
+        .with_services(move |app| {
+            app.instance(AuthenticationLogRecipients::new(move |user_id| {
+                let mut lookups = lookups.lock().unwrap();
+                *lookups += 1;
+                let down = *lookups == 1;
+                async move {
+                    if down {
+                        return Err(laravel::abort_with(500, "the user directory is down"));
+                    }
+                    Ok(Some(address(user_id)))
+                }
+            }));
+        })
+        .create();
+    app.scope(async || {
+        let notifications = notification::fake();
+
+        post_from(&app, "/failed/7", HOME, PHONE).await;
+        notifications.assert_nothing_sent();
+
+        post_from(&app, "/failed/7", HOME, PHONE).await;
+        post_from(&app, "/failed/7", HOME, PHONE).await;
+        notifications.assert_sent_times::<FailedLogin>(1);
+    })
+    .await;
+}
+
+#[laravel::test]
 async fn failed_login_emails_are_sent_at_most_once_per_window() {
     let app = configure()
         .with_envs([
