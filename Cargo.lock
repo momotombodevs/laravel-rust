@@ -4359,6 +4359,7 @@ name = "sentry-laravel-rust"
 version = "0.1.0"
 dependencies = [
  "laravel-rust",
+ "reqwest",
  "sentry",
  "serde",
  "serde_json",

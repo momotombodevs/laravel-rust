@@ -14,6 +14,7 @@ use sentry::{
 use crate::config::Settings;
 use crate::event::{self, JOB_KEY, JobDetails, USER_EMAIL_KEY};
 use crate::provider::ConfigureOptions;
+use crate::transport::{HttpTransportFactory, within};
 
 pub(crate) const FLUSH_TIMEOUT: Duration = Duration::from_secs(2);
 
@@ -55,7 +56,10 @@ struct Inner {
 
 impl Drop for Inner {
     fn drop(&mut self) {
-        self.client.close(None);
+        let client = Arc::clone(&self.client);
+        within(client.options().shutdown_timeout, move || {
+            client.close(None)
+        });
     }
 }
 
@@ -91,6 +95,9 @@ impl Sentry {
         if let Some(configure) = configure {
             options = configure(options);
         }
+        options
+            .transport
+            .get_or_insert_with(|| Arc::new(HttpTransportFactory));
         settings.send_default_pii = options.send_default_pii;
         settings.tracing = !matches!(
             options.traces_sampling_strategy,
@@ -165,7 +172,9 @@ impl Sentry {
     /// Waits until the events sent so far have been delivered, for up to `timeout`. Returns whether
     /// they were. It blocks the thread, so call it from `laravel::task::spawn_blocking` in async code.
     pub fn flush(&self, timeout: Duration) -> bool {
-        self.0.client.flush(Some(timeout))
+        let client = Arc::clone(&self.0.client);
+
+        within(timeout, move || client.flush(Some(timeout))).unwrap_or(false)
     }
 
     pub(crate) fn application_hub(&self) -> &Arc<Hub> {
