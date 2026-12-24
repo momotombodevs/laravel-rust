@@ -32,8 +32,20 @@ jobs:
       - name: Lint
         run: cargo clippy --workspace --all-targets -- -D warnings
 
+      # `laravel-rust`'s `database` feature needs a driver to compile.
+      - name: Lint with every feature
+        run: cargo clippy --workspace --all-targets --all-features --features laravel-rust/database-sqlite -- -D warnings
+
       - name: Test
         run: cargo test --workspace
+
+      - name: Test with every feature
+        run: cargo test --workspace --all-features --features laravel-rust/database-sqlite
+
+      - name: Build the documentation
+        run: cargo doc --workspace --no-deps --all-features --features laravel-rust/database-sqlite
+        env:
+          RUSTDOCFLAGS: -D warnings
 
       - name: Test release scripts
         run: scripts/bump-version.test.sh
