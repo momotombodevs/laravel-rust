@@ -991,3 +991,21 @@ async fn concurrent_registrations_of_one_device_both_succeed(app: Application) {
     app.assert_database_count("mobile_pass_apple_registrations", 1)
         .await;
 }
+
+#[laravel::test(app = create)]
+async fn the_web_service_limits_multipart_bodies_too(app: Application) {
+    let boundary = "boundary";
+    let body = format!(
+        "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"file.bin\"\r\n\r\n{}\r\n--{boundary}--\r\n",
+        "a".repeat(17 * 1024),
+    );
+
+    app.post("/mobile-pass/v1/log")
+        .header(
+            "content-type",
+            format!("multipart/form-data; boundary={boundary}"),
+        )
+        .body(body)
+        .await
+        .assert_status(413);
+}

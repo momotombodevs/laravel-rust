@@ -1,6 +1,6 @@
 mod apple_web_service;
 
-use laravel::http::middleware::{LimitBody, Throttle};
+use laravel::http::middleware::{LimitBody, LimitUploads, Throttle};
 use laravel::routing::Router;
 
 pub use self::apple_web_service::{
@@ -14,7 +14,8 @@ const THROTTLE_BUCKET: &str = "mobile-pass";
 pub(crate) fn routes(route: &mut Router, throttle_per_minute: u32) {
     let mut group = route
         .prefix(WEB_SERVICE_PREFIX)
-        .middleware(LimitBody::bytes(MAX_BODY_BYTES));
+        .middleware(LimitBody::bytes(MAX_BODY_BYTES))
+        .middleware(LimitUploads::bytes(MAX_BODY_BYTES));
     if throttle_per_minute > 0 {
         group = group.middleware(Throttle::per_minute(throttle_per_minute).bucket(THROTTLE_BUCKET));
     }
