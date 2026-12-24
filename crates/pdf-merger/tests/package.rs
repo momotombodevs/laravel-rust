@@ -337,6 +337,47 @@ fn only_the_selected_pages_need_to_be_readable() {
 }
 
 #[test]
+fn a_wrong_password_is_not_reported_as_a_missing_one() {
+    use lopdf::Permissions;
+    use lopdf::encryption::{EncryptionState, EncryptionVersion};
+
+    let mut doc = Document::load_mem(&pdf("A", 1)).unwrap();
+    let id = Object::string_literal("0123456789abcdef");
+    doc.trailer.set("ID", vec![id.clone(), id]);
+    let version = EncryptionVersion::V2 {
+        document: &doc,
+        owner_password: "owner",
+        user_password: "user",
+        key_length: 128,
+        permissions: Permissions::all(),
+    };
+    let state = EncryptionState::try_from(version).unwrap();
+    doc.encrypt(&state).unwrap();
+    let mut locked = Vec::new();
+    doc.save_to(&mut locked).unwrap();
+
+    let opened = PdfMerger::new()
+        .add_bytes_with_password(&locked, "user", Pages::All)
+        .unwrap()
+        .merge()
+        .unwrap();
+    assert_eq!(page_texts(opened.as_bytes()), ["A p1"]);
+
+    for error in [
+        PdfMerger::new()
+            .add_bytes_with_password(&locked, "wrong", Pages::All)
+            .unwrap_err(),
+        PdfMerger::new().add_bytes(&locked, Pages::All).unwrap_err(),
+    ] {
+        assert!(matches!(error, PdfMergeError::Encrypted { .. }));
+        assert_eq!(
+            error.to_string(),
+            "`document 1` is encrypted, and its password is missing or wrong"
+        );
+    }
+}
+
+#[test]
 fn duplex_merge_starts_each_document_on_a_new_sheet() {
     let merged = PdfMerger::new()
         .add_bytes(pdf("A", 3), Pages::All)
