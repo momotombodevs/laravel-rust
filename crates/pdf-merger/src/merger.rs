@@ -220,7 +220,8 @@ impl PdfMerger {
                     if let Some(id) = ids.get(&old) {
                         return Some(*id);
                     }
-                    let object = document.objects.remove(&old).filter(belongs_to_pages)?;
+                    let mut object = document.objects.remove(&old).filter(belongs_to_pages)?;
+                    forget_other_fields(&mut object);
                     let id = output.new_object_id();
                     ids.insert(old, id);
                     copied.push((id, object));
@@ -324,6 +325,17 @@ fn belongs_to_pages(object: &Object) -> bool {
         object.type_name().unwrap_or(b""),
         b"Catalog" | b"Pages" | b"Page" | b"Outlines" | b"Outline"
     )
+}
+
+/// Cuts the way from a form field to the fields under it, which may be on pages that weren't
+/// selected. The field of a selected page still reaches the ones above it, whose attributes it
+/// inherits.
+fn forget_other_fields(object: &mut Object) {
+    if let Object::Dictionary(field) = object
+        && (field.has(b"T") || field.has(b"FT") || field.has(b"Parent"))
+    {
+        field.remove(b"Kids");
+    }
 }
 
 /// Replaces every reference inside `object`, with null where `replacement` has none.

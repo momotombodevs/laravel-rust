@@ -266,6 +266,48 @@ fn links_follow_their_page_and_never_open_another_one() {
 }
 
 #[test]
+fn form_values_of_pages_left_out_are_left_out() {
+    let field = |name: &str, value: &str| {
+        Object::Dictionary(dictionary! {
+            "Type" => "Annot", "Subtype" => "Widget", "FT" => "Tx", "Parent" => reference(9),
+            "T" => Object::string_literal(name), "V" => Object::string_literal(value),
+            "Rect" => vec![0.into(), 0.into(), 9.into(), 9.into()],
+        })
+    };
+    let (mut first, mut second) = (page(3), page(4));
+    first.set("Annots", vec![reference(7)]);
+    second.set("Annots", vec![reference(8)]);
+    let bytes = document(
+        &[5, 6],
+        vec![
+            (3, text("one")),
+            (4, text("two")),
+            (5, first.into()),
+            (6, second.into()),
+            (7, field("salary", "SECRET")),
+            (8, field("name", "Ana")),
+            (
+                9,
+                Object::Dictionary(dictionary! {
+                    "T" => Object::string_literal("form"),
+                    "Kids" => vec![reference(7), reference(8)],
+                }),
+            ),
+        ],
+    );
+
+    let merged = merge(bytes, Pages::list([2])).unwrap();
+
+    let doc = Document::load_mem(&merged).unwrap();
+    let values: Vec<&[u8]> = doc
+        .objects
+        .values()
+        .filter_map(|object| object.as_dict().ok()?.get(b"V").ok()?.as_str().ok())
+        .collect();
+    assert_eq!(values, [b"Ana"]);
+}
+
+#[test]
 fn only_the_selected_pages_need_to_be_readable() {
     // The second page doesn't exist, and the third one's parent doesn't either.
     let mut orphan = page(4);
