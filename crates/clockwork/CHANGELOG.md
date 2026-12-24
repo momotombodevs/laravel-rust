@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.0 - 2026-12-24
+
+- Breaking: requires Laravel Rust 0.5. For Laravel Rust 0.2, stay on 0.1.
+- Breaking: `ClockworkConfig` is `#[non_exhaustive]`, so a new setting is no longer a breaking change. Change it with `config.section_mut`, as before; a struct literal no longer compiles.
+
 ## 0.1.1 - 2026-12-24
 
 - Security: `APP_DEBUG=true` alone turns Clockwork on only when `APP_ENV` is `local`, `testing`, `development` or `dev`. It did so in every environment not named exactly `production`. Set `CLOCKWORK_ENABLE=true` to use it in others, such as `staging`.

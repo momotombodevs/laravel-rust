@@ -51,7 +51,7 @@ pub enum Network {
 
 impl Network {
     /// Every network, in the order this package documents them.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: &[Self] = &[
         Self::WhatsApp,
         Self::Telegram,
         Self::Facebook,
@@ -164,7 +164,8 @@ impl FromStr for Network {
             return Ok(Self::X);
         }
         Self::ALL
-            .into_iter()
+            .iter()
+            .copied()
             .find(|network| network.name().eq_ignore_ascii_case(name))
             .ok_or_else(|| ShareError::UnknownNetwork {
                 name: name.to_owned(),

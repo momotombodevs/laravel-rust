@@ -10,6 +10,7 @@ use crate::error::SentryError;
 /// Applications can override any field in their `with_config` callback:
 /// `config.section_mut::<SentryConfig>().traces_sample_rate = 0.2;`
 #[derive(Clone, Section)]
+#[non_exhaustive]
 pub struct SentryConfig {
     /// Where events go. Without it, nothing is sent and the application runs as usual.
     #[env("SENTRY_DSN")]

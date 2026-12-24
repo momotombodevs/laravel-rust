@@ -2,7 +2,6 @@ use std::sync::Arc;
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use laravel::db::Driver;
 use laravel::http::Download;
 use laravel::model::{create, update};
 use laravel::stream::{self, StreamExt};
@@ -188,6 +187,7 @@ impl EventTicketPassBuilder {
             labels: self.labels,
         };
         ticket.validate()?;
+        ticket.labels.validate_change_messages()?;
         Ok((self.event_id.parse()?, ticket))
     }
 
@@ -319,7 +319,6 @@ impl MobilePass {
         let id = self.id;
         // The model may be older than the last change, so the stored ticket is the one to change.
         *self = db::transaction(async |_| {
-            wait_for_sqlite_writers().await?;
             let mut pass = Self::query()
                 .filter(Self::id.eq(id))
                 .lock_for_update()
@@ -335,6 +334,9 @@ impl MobilePass {
                 .into());
             }
             content.validate()?;
+            if content.labels != pass.content.labels {
+                content.labels.validate_change_messages()?;
+            }
             update!(pass { content: content }).await?;
             Ok(pass)
         })
@@ -374,7 +376,6 @@ impl MobilePass {
         let event_id: EventId = event_id.parse()?;
         let event = event_id.as_str();
         let (passes, end_date_removed) = db::transaction(async move |_| {
-            wait_for_sqlite_writers().await?;
             let mut passes = Self::query()
                 .filter(Self::event_id.eq(event))
                 .order_by(Self::id)
@@ -461,18 +462,6 @@ fn google_outcome(result: Result<(), MobilePassError>) -> GoogleUpdate {
         Ok(()) => GoogleUpdate::Updated,
         Err(error) => GoogleUpdate::Failed(error),
     }
-}
-
-/// Makes a transaction on SQLite, which has no row locks, wait for the one that is writing. A
-/// transaction that reads first fails with "database is locked" when another one writes before it
-/// does, and an update takes its turn to write even when it changes no row.
-async fn wait_for_sqlite_writers() -> laravel::Result<()> {
-    if db::default_connection()?.driver() == Driver::Sqlite {
-        db::query!("UPDATE mobile_pass_passes SET id = id WHERE id IS NULL")
-            .update()
-            .await?;
-    }
-    Ok(())
 }
 
 #[derive(Debug, Default, Clone, Copy)]

@@ -10,6 +10,7 @@ pub(crate) const TABLE: &str = "authentication_log_entries";
 ///
 /// It serializes to JSON, so a profile page can return a user's history with `Json(entries)`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, db::FromRow)]
+#[non_exhaustive]
 pub struct AuthenticationLogEntry {
     /// The entry's ID.
     pub id: i64,

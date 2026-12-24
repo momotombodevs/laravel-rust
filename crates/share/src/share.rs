@@ -34,6 +34,7 @@ pub struct Share {
 /// One network's share link. It serializes as `{"network": "whatsapp", "url": "https://wa.me/?text=..."}`,
 /// ready to pass as an Inertia prop.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[non_exhaustive]
 pub struct ShareLink {
     /// The network the link shares to.
     pub network: Network,
@@ -393,7 +394,7 @@ mod tests {
 
     #[test]
     fn network_names_parse_ignoring_case_and_reject_unknown_ones() {
-        for network in Network::ALL {
+        for &network in Network::ALL {
             assert_eq!(network.name().parse::<Network>().unwrap(), network);
             assert_eq!(network.label().parse::<Network>().unwrap(), network);
         }

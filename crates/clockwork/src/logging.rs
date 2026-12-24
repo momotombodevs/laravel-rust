@@ -9,19 +9,28 @@ use tracing_subscriber::layer::Context;
 use crate::collector::Collector;
 use crate::metadata::{LogEntry, truncated};
 
+// The PostgreSQL driver logs each query at `debug`, and the queries are recorded already.
+const POSTGRES_DRIVER: &str = "tokio_postgres";
+
+// Lines from crates that use `log` have the target `log`, and their own target in this field.
+const LOG_TARGET_FIELD: &str = "log.target";
+
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct ClockworkLogLayer;
 
 impl<S: Subscriber> Layer<S> for ClockworkLogLayer {
     fn on_event(&self, event: &Event<'_>, _context: Context<'_, S>) {
         let metadata = event.metadata();
-        if *metadata.level() == Level::TRACE || metadata.target().starts_with("sqlx") {
+        if *metadata.level() == Level::TRACE {
             return;
         }
 
         Collector::with_current(|collector| {
             let mut fields = Fields::default();
             event.record(&mut fields);
+            if *metadata.level() == Level::DEBUG && fields.are_from(POSTGRES_DRIVER) {
+                return;
+            }
             collector.add_log(LogEntry {
                 message: fields.message,
                 exception: None,
@@ -50,6 +59,13 @@ struct Fields {
 }
 
 impl Fields {
+    fn are_from(&self, crate_name: &str) -> bool {
+        self.context
+            .get(LOG_TARGET_FIELD)
+            .and_then(Value::as_str)
+            .is_some_and(|target| target.starts_with(crate_name))
+    }
+
     fn insert(&mut self, field: &Field, value: Value) {
         self.context.insert(field.name().to_owned(), value);
     }

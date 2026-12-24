@@ -141,6 +141,10 @@ Fonts and images that a selected page shares with others are copied whole. When 
 cargo run --example merge -- out.pdf invoice.pdf annex.pdf:1,3 contract.pdf:2-5
 ```
 
+## Compatibility
+
+Laravel Rust 0.5 and Rust 1.99 or later. Version 0.1 of this package works with Laravel Rust 0.2.
+
 ## Testing
 
 ```shell

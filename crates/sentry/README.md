@@ -279,7 +279,7 @@ For what `sentry/sentry-laravel` does and this package doesn't, see [Limitations
 
 ## Limitations
 
-Version 0.1 doesn't include:
+Version 0.2 doesn't include:
 
 - transactions for queued jobs, commands, scheduled tasks and background work (their errors are reported, they aren't traced), and spans for database queries, which the framework logs at the `debug` level;
 - `sentry-trace` and `baggage` headers on outgoing requests;
@@ -293,6 +293,7 @@ Each request, job a worker runs, scheduled task, [tick](https://laravel.com/rust
 
 | sentry-laravel-rust | Laravel Rust | Rust | sentry |
 | --- | --- | --- | --- |
+| 0.2 | 0.5 | 1.99 or later | 0.49 |
 | 0.1 | 0.2 | 1.99 or later | 0.49 |
 
 The minimum Rust version follows Laravel Rust's. Raising it is a minor version change while the package is at `0.y`.

@@ -197,7 +197,7 @@ Application::configure()
 
 ## Limitations
 
-Version 0.1 covers event tickets. These are not included:
+Version 0.2 covers event tickets. These are not included:
 
 - Boarding passes, coupons, store cards and generic passes, in either wallet.
 - Localized `.lproj` folders in Apple passes; the labels are written in one language, set with `Labels`.
@@ -229,7 +229,7 @@ Written against these, as read on 2026-12-07:
 
 ## Compatibility
 
-Laravel Rust 0.2 and Rust 1.99 or later.
+Laravel Rust 0.5 and Rust 1.99 or later. Version 0.1 of this package works with Laravel Rust 0.2.
 
 ## Testing
 

@@ -51,6 +51,13 @@ async fn stream_report() -> Streamed {
     })
 }
 
+async fn finish_report() -> &'static str {
+    tracing::info!("before the callback");
+    laravel::context::on_finish(build_report);
+
+    "finished"
+}
+
 fn breadcrumbs(event: &Event<'static>) -> Vec<String> {
     event
         .breadcrumbs
@@ -96,6 +103,7 @@ async fn an_event_has_no_breadcrumbs_of_other_work() {
                 route.get("/reset-password/{token}", reset_password);
                 route.get("/start-report", start_report);
                 route.get("/stream-report", stream_report);
+                route.get("/finish-report", finish_report);
             });
         })
         .with_schedule(|schedule, _| {
@@ -114,16 +122,21 @@ async fn an_event_has_no_breadcrumbs_of_other_work() {
     app.get(&reset_password).await.assert_ok();
     app.get("/stream-report").await.assert_body_failed();
     let streamed = event(&transport).await;
+    app.get(&reset_password).await.assert_ok();
+    app.get("/finish-report").await.assert_ok();
+    let finished = event(&transport).await;
 
     assert_eq!(
-        [&background, &scheduled, &streamed].map(breadcrumbs),
+        [&background, &scheduled, &streamed, &finished].map(breadcrumbs),
         [
             vec!["building the report"],
             vec!["building the report"],
             vec!["before the stream", "building the report"],
+            vec!["before the callback", "building the report"],
         ]
     );
     assert!(background.request.is_none());
     assert!(scheduled.request.is_none());
     assert!(streamed.request.is_some());
+    assert!(finished.request.is_some());
 }

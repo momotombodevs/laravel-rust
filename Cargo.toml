@@ -10,7 +10,7 @@ authors = ["Carlos Manuel Duarte Lopez"]
 repository = "https://github.com/momotombodevs/laravel-rust"
 
 [workspace.dependencies]
-laravel-rust = { version = "0.2", default-features = false }
+laravel-rust = { version = "0.5", default-features = false }
 lopdf = "0.48"
 thiserror = "2"
 

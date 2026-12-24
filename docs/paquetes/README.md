@@ -25,7 +25,7 @@ A principios de diciembre de 2026 ya había unos 600 crates con "laravel" en cra
 | `wildside/userstamps` | `jeffersongoncalves-laravel-rust-created-by` ya llena `created_by`, `updated_by` y `deleted_by`. |
 | `cyrildewit/eloquent-viewable` | `laravisit` ya cuenta visitas por modelo. |
 | `smalot/pdfparser` | `laravel-anydoc` ya convierte PDF (y Word) a texto Markdown. |
-| Discos SFTP, Dropbox y Google Drive | Laravel Rust 0.2 no deja que un paquete agregue drivers de disco (`Backend` es `pub(crate)` en `storage/disk.rs`). |
+| Discos SFTP, Dropbox y Google Drive | Laravel Rust 0.5 no deja que un paquete agregue drivers de disco (`Backend` es `pub(crate)` en `storage/disk.rs`). |
 
 `laravel-db-snapshots` es de Spatie y tiene ese riesgo; se mantuvo porque no tiene port y tiene demanda. Su especificación dice qué revisar antes de empezar.
 
@@ -34,7 +34,7 @@ Antes de empezar cualquiera, confirma que el nombre sigue libre (`https://crates
 ## Cómo empezar un paquete
 
 1. Crea `crates/<nombre-corto>/` con la misma forma que `crates/pdf-merger/`: `Cargo.toml` que hereda de `[workspace.package]`, `src/lib.rs`, `src/provider.rs`, `src/config.rs`, `tests/package.rs`, `README.md`, `CHANGELOG.md` y `LICENSE.md`.
-2. Lee la documentación de la versión exacta del framework en `~/.cargo/registry/src/*/laravel-rust-0.2.0/docs/`. Cambia entre versiones menores.
+2. Lee la documentación de la versión exacta del framework en `~/.cargo/registry/src/*/laravel-rust-0.5.0/docs/`. Cambia entre versiones menores.
 3. Agrega su página al sitio: `website/src/packages/<nombre-corto>.md` (ver `website/AGENTS.md`). Sin ella, el build del sitio falla.
 4. Cuando pasen `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, y `npm test` y `npm run build` en `website/`, agrega la fila del crate al `README.md` de la raíz y publícalo siguiendo `PUBLICAR.md`.
 5. Borra su especificación de esta carpeta y su fila de la tabla.

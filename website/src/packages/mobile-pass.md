@@ -26,7 +26,7 @@ Yes. Each wallet is optional. A wallet without its settings stays off, and using
 
 ### Which pass types are supported?
 
-Version 0.1 covers event tickets. Boarding passes, coupons, store cards and generic passes are not included yet.
+Version 0.2 covers event tickets. Boarding passes, coupons, store cards and generic passes are not included yet.
 
 ### Which databases does it work with?
 

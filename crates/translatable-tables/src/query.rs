@@ -42,7 +42,9 @@ use crate::translatable::Translatable;
 /// [`TRANSLATED_ATTRIBUTES`](Translatable::TRANSLATED_ATTRIBUTES) before it becomes a column
 /// name, so it may come from a request (a `?sort=title` parameter, for example). Values are bound
 /// as query parameters.
-pub trait TranslationQueries: Sized {
+///
+/// Only `Builder<M>` implements this trait, so a new method isn't a breaking change.
+pub trait TranslationQueries: sealed::Sealed + Sized {
     /// Keeps the models with a translation, in any locale, whose `attribute` equals `value`.
     ///
     /// # Errors
@@ -93,6 +95,12 @@ fn where_translated<M: Translatable>(
     Ok(query.filter(db::exists(
         matching.rows.filter(matching.attribute.eq(value)),
     )))
+}
+
+mod sealed {
+    pub trait Sealed {}
+
+    impl<M: super::Translatable> Sealed for super::Builder<M> {}
 }
 
 impl<M: Translatable> TranslationQueries for Builder<M> {

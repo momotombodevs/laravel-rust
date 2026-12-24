@@ -23,14 +23,15 @@ use der::asn1::OctetString;
 use der::pem::LineEnding;
 use der::{Decode, Encode, EncodePem};
 use jsonwebtoken::{Algorithm, DecodingKey, Validation};
+use laravel::db;
 use laravel::foundation::ApplicationBuilder;
 use laravel::http::{Download, Redirect, client};
 use laravel::routing::Params;
 use laravel::testing::prelude::*;
 use laravel::time::ZonedDateTime;
 use laravel_mobile_pass::{
-    EventTicketPassBuilder, GoogleUpdate, MobilePass, MobilePassError, MobilePassServiceProvider,
-    Rgb,
+    EventTicketPassBuilder, GoogleUpdate, Labels, MobilePass, MobilePassError,
+    MobilePassServiceProvider, Rgb,
 };
 use p12_keystore::{KeyStore, KeyStoreEntry, LocalKeyId, PrivateKeyChain};
 use rsa::pkcs1v15::{Signature, SigningKey, VerifyingKey};
@@ -1386,6 +1387,50 @@ async fn simultaneous_updates_wait_for_each_other_on_sqlite(app: Application) {
         assert_eq!(pass.content.attendee_name, "Ana María López");
         assert_eq!(pass.content.event.name, "Moved");
     }
+}
+
+#[laravel::test(app = create)]
+async fn a_change_message_names_the_new_value(_app: Application) {
+    let mut labels = Labels::spanish();
+    labels.venue_changed = "El lugar cambió.".to_owned();
+
+    let refused = ticket("Ana López", "TICKET-0301")
+        .labels(labels.clone())
+        .build();
+    let error = refused.map(drop).unwrap_err().to_string();
+    assert!(error.contains("venue change message"), "{error}");
+    assert!(error.contains("%@"), "{error}");
+
+    let mut pass = ticket("Ana López", "TICKET-0302").save().await.unwrap();
+    let relabeled = pass.update_ticket(|ticket| ticket.labels = labels).await;
+    assert!(relabeled.is_err());
+}
+
+// Version 0.1 stored change messages without `%@`.
+#[laravel::test(app = create)]
+async fn a_stored_change_message_does_not_stop_an_update(app: Application) {
+    let mut pass = ticket("Ana López", "TICKET-0303").save().await.unwrap();
+    let mut content = serde_json::to_value(&pass.content).unwrap();
+    content["labels"]["venue_changed"] = json!("The venue changed.");
+    let content = content.to_string();
+    let id = pass.id;
+    db::query!("UPDATE mobile_pass_passes SET content = {content} WHERE id = {id}")
+        .update()
+        .await
+        .unwrap();
+    app.assert_database_count("mobile_pass_passes", 1).await;
+
+    pass.update_ticket(|ticket| ticket.attendee_name = "Ana María López".into())
+        .await
+        .unwrap();
+    MobilePass::update_event(EVENT_ID, |event| event.name = "Moved".into())
+        .await
+        .unwrap();
+
+    let stored = MobilePass::find_by_serial_number(&pass.serial_number).await;
+    let stored = stored.unwrap().unwrap().content;
+    assert_eq!(stored.labels.venue_changed, "The venue changed.");
+    assert_eq!(stored.event.name, "Moved");
 }
 
 fn google_class(http: &client::HttpFake, method: &str) -> Value {

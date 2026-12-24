@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0 - 2026-12-24
+
+- Breaking: requires Laravel Rust 0.5. For Laravel Rust 0.2, stay on 0.1.
+- Breaking: `MobilePassConfig` is `#[non_exhaustive]`, so a new setting is no longer a breaking change. Change it with `config.section_mut`, as before; a struct literal no longer compiles.
+- Breaking: `Labels::date_changed` and `Labels::venue_changed` must contain `%@`, where Wallet puts the new value, as Apple requires. Tickets already stored without it still accept other changes.
+
 ## 0.1.1 - 2026-12-24
 
 - Fixed: a route handler or a job can call `update_event` and `update_ticket`. Their futures weren't `Send`, so an application that did it didn't compile.

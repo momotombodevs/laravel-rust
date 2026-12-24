@@ -14,7 +14,7 @@ portsUrl: https://github.com/rappasoft/laravel-authentication-log
 
 ### Why do I call it from my handlers instead of listening for events?
 
-Laravel Rust 0.2 has no authentication events, so there is nothing to listen for. You call `AuthenticationLog::login`, `failed` and `logout` from your sign-in and sign-out handlers, once the outcome is known.
+The package doesn't listen for Laravel's authentication events yet, which arrived in Laravel Rust 0.4. You call `AuthenticationLog::login`, `failed` and `logout` from your sign-in and sign-out handlers, once the outcome is known.
 
 ### How does it decide that a device is new?
 

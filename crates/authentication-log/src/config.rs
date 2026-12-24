@@ -5,6 +5,7 @@ use laravel::config::Section;
 /// Applications can override any field in their `with_config` callback:
 /// `config.section_mut::<AuthenticationLogConfig>().notify_failed = true;`
 #[derive(Debug, Clone, Section)]
+#[non_exhaustive]
 pub struct AuthenticationLogConfig {
     /// Whether a user is emailed when they sign in from an IP address and browser they have not
     /// signed in from before. A user's first sign-in never sends one.

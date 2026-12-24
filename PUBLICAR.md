@@ -41,7 +41,7 @@ Sin el secreto, el workflow de publicación falla con el mensaje `Add a reposito
 
    `cargo package --list` muestra los archivos que se van a subir. Si falta alguno que la app necesita al compilar (vistas, migraciones, assets), agrégalo a `include` en el `Cargo.toml` del crate. Un archivo que falta compila aquí, pero rompe a todas las apps que instalen esa versión.
 
-   Los crates que usan la base de datos (`laravel-authentication-log`, `laravel-translatable-tables` y `laravel-mobile-pass`) no compilan solos: en Laravel Rust 0.2 el feature `database` necesita un driver, y el driver lo elige cada app. Por eso tienen `verify = false` en `[package.metadata.release]`, y el workflow los prueba desempaquetados en lugar de compilarlos con `cargo publish`. Para revisarlos a mano, agrega un driver solo para esa prueba:
+   Los crates que usan la base de datos (`laravel-authentication-log`, `laravel-translatable-tables` y `laravel-mobile-pass`) no compilan solos: en Laravel Rust 0.5 el feature `database` necesita un driver, y el driver lo elige cada app. Por eso tienen `verify = false` en `[package.metadata.release]`, y el workflow los prueba desempaquetados en lugar de compilarlos con `cargo publish`. Para revisarlos a mano, agrega un driver solo para esa prueba:
 
    ```shell
    cargo publish -p laravel-authentication-log --dry-run --features laravel-rust/database-sqlite

@@ -1,6 +1,6 @@
 [package]
 name = "laravel-authentication-log"
-version = "0.1.1"
+version = "0.2.0"
 description = "Log logins, failed logins and logouts for Laravel Rust, notify users of sign-ins from new devices, and purge old entries. Rust port of rappasoft/laravel-authentication-log. Community package, not affiliated with Laravel."
 readme = "README.md"
 keywords = ["laravel", "laravel-rust", "authentication", "login", "audit"]

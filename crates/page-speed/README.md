@@ -163,7 +163,7 @@ Application::configure()
 - Elided boolean attributes change their value in the DOM (`disabled="disabled"` becomes `disabled=""`), as in the PHP package. A CSS selector such as `[disabled="disabled"]` would stop matching.
 - Inline CSS and JavaScript are not minified, and `srcset` URLs are not trimmed.
 - A page with a tag that carries more than 100 attributes is sent unoptimized, which keeps the work per page bounded.
-- Not in 0.1: the PHP package's `InlineCss` middleware, which moves `style` attributes into a generated stylesheet.
+- Not in 0.2: the PHP package's `InlineCss` middleware, which moves `style` attributes into a generated stylesheet.
 - [`minify-html`](https://crates.io/crates/minify-html) and [`lol_html`](https://crates.io/crates/lol_html) were left out because they depend on MPL-2.0 crates (`lightningcss`, `cssparser`, `selectors`); this package and its dependencies are MIT.
 
 ## Coming from PHP
@@ -184,7 +184,7 @@ The PHP middleware rewrite the page with regular expressions; this port reads it
 
 ## Compatibility
 
-- Laravel Rust 0.2
+- Laravel Rust 0.5. Version 0.1 of this package works with Laravel Rust 0.2
 - Rust 1.99 or later
 
 ## Testing

@@ -43,6 +43,15 @@ fn configure() -> ApplicationBuilder {
                     tracing::warn!("Stock is low");
                     "logged"
                 });
+                // As the PostgreSQL driver does for each query.
+                route.get("/driver-log", async || {
+                    log::debug!(
+                        target: "tokio_postgres::query",
+                        "executing statement s1 with parameters: [[REDACTED]]"
+                    );
+                    log::info!(target: "tokio_postgres::connection", "NOTICE: table exists");
+                    "logged"
+                });
                 route.get("/busy", async || -> laravel::Result<&'static str> {
                     for number in 1..=5 {
                         tracing::info!("line {number}");
@@ -331,6 +340,17 @@ async fn a_request_within_the_limit_has_no_notice(app: Application) {
     let id = clockwork_id_of(&app, "/busy").await;
 
     assert_eq!(messages(&metadata(&app, &id).await).len(), 5);
+}
+
+#[laravel::test(app = create)]
+async fn the_queries_a_database_driver_logs_are_not_log_entries(app: Application) {
+    install_process_logger_once(&app);
+    local_disk();
+
+    let id = clockwork_id_of(&app, "/driver-log").await;
+    let request = metadata(&app, &id).await;
+
+    assert_eq!(messages(&request), ["NOTICE: table exists"]);
 }
 
 #[laravel::test(app = create)]
