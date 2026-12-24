@@ -3,7 +3,7 @@
 //!
 //! A Rust port of [`webklex/laravel-pdfmerger`](https://github.com/Webklex/laravel-pdfmerger).
 //!
-//! ```ignore
+//! ```no_run
 //! use laravel::http::Download;
 //! use laravel::prelude::*;
 //! use laravel_pdfmerger::{Pages, PdfMerger};

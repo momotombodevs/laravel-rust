@@ -14,7 +14,7 @@ pub enum PdfMergeError {
     },
 
     /// The source is encrypted and the password is missing or wrong.
-    #[error("`{document}` is encrypted; add it with a password")]
+    #[error("`{document}` is encrypted, and its password is missing or wrong")]
     Encrypted {
         /// The path, disk path or position of the source.
         document: String,

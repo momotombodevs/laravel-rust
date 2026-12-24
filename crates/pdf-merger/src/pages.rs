@@ -2,6 +2,11 @@ use std::ops::RangeInclusive;
 
 use crate::error::PdfMergeError;
 
+/// The most pages a selection can name: a PDF has at most this many objects, and so fewer
+/// pages. It keeps a range such as `1-4294967295`, which may come from a form, from filling
+/// the memory.
+const MAX_PAGES: usize = 8_388_607;
+
 /// Which pages of a document to take, counted from 1 in the order they should appear.
 ///
 /// ```
@@ -31,7 +36,9 @@ impl Pages {
 
     /// A span of pages, such as `Pages::range(2..=5)`.
     pub fn range(pages: RangeInclusive<u32>) -> Self {
-        Self::List(pages.collect())
+        // One page more than a PDF can have, so that `resolve` still reports the range as
+        // longer than the document.
+        Self::List(pages.take(MAX_PAGES + 1).collect())
     }
 
     /// The page numbers to take from a document of `total` pages, checked against that total.
@@ -97,7 +104,8 @@ impl std::str::FromStr for Pages {
             match part.split_once('-') {
                 Some((start, end)) => {
                     let (start, end) = (number(start)?, number(end)?);
-                    if start > end {
+                    let length = (end as usize).saturating_sub(start as usize);
+                    if start > end || pages.len() + length >= MAX_PAGES {
                         return Err(invalid());
                     }
                     pages.extend(start..=end);
@@ -132,6 +140,22 @@ mod tests {
         for text in ["", "one", "3-1", "1,,x", "-2"] {
             assert!(text.parse::<Pages>().is_err(), "{text:?} should not parse");
         }
+    }
+
+    #[test]
+    fn huge_ranges_do_not_fill_the_memory() {
+        for text in ["1-20000000", "1-8000000, 1-8000000"] {
+            assert!(text.parse::<Pages>().is_err(), "{text:?} should not parse");
+        }
+
+        let Pages::List(pages) = Pages::range(5..=20_000_000) else {
+            panic!("a range is a list");
+        };
+        assert!(pages.len() < 10_000_000);
+        assert!(matches!(
+            Pages::List(pages).resolve(7, "a.pdf"),
+            Err(PdfMergeError::PageOutOfRange { page: 8, .. })
+        ));
     }
 
     #[test]

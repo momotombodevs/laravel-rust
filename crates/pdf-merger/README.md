@@ -28,13 +28,18 @@ pub async fn case_file(Params(id): Params<u64>) -> laravel::Result<Download> {
 cargo add laravel-pdfmerger
 ```
 
-The merger works on its own. To read the `PDF_MERGER_*` settings, register the service provider in `src/app.rs`:
+The merger works on its own: `PdfMerger::new()` needs no provider and ignores the settings below. To read the `PDF_MERGER_*` settings, register the service provider in `src/app.rs`:
 
 ```rust
-Application::configure()
-    .with_providers(|providers| {
-        providers.add(laravel_pdfmerger::PdfMergerServiceProvider);
+use laravel::Application;
+use laravel::foundation::ApplicationBuilder;
+use laravel_pdfmerger::PdfMergerServiceProvider;
+
+pub fn configure() -> ApplicationBuilder {
+    Application::configure().with_providers(|providers| {
+        providers.add(PdfMergerServiceProvider);
     })
+}
 ```
 
 ## Adding documents
@@ -51,7 +56,9 @@ let merger = PdfMerger::new()
     .add_bytes_with_password(&locked, "secret", Pages::All)?;     // an encrypted PDF
 ```
 
-A page may be taken more than once. Asking for a page that does not exist returns `PdfMergeError::PageOutOfRange` instead of a broken file. PDFs encrypted with an empty user password are opened without one; the merged document is not encrypted.
+A page may be taken more than once. Asking for a page that does not exist returns `PdfMergeError::PageOutOfRange` instead of a broken file. A range longer than any PDF, such as `"1-4294967295"`, is refused before it uses any memory, so the text may come from a form. PDFs encrypted with an empty user password are opened without one; the merged document is not encrypted.
+
+Only the pages you select have to be readable: a damaged page that you leave out doesn't matter, and one that you select returns `PdfMergeError::Unreadable` with its number.
 
 ## Getting the result
 
@@ -66,7 +73,13 @@ let bytes: Vec<u8> = merged.into_bytes();
 
 From a handler, return `merged.download()` to make the browser save the file, or `merged.inline()` to show it in the browser. Both send `application/pdf` with the merger's file name (`merged.pdf` unless you call `.file_name(..)`).
 
-`duplex_merge()` adds a blank page after any document that ends on an odd page, so each document starts on a new sheet when printed on both sides.
+`duplex_merge()` adds a blank page after any document with an odd number of pages, the last one included, so each document starts on a new sheet when printed on both sides.
+
+`add_from_disk` reads the PDF outside the application's async threads. `merge()` and `add_bytes` run where you call them, which takes milliseconds for ordinary documents. Move the merge of thousands of pages, or of large scans, to a blocking thread or to a queued job:
+
+```rust
+let merged = laravel::task::spawn_blocking(move || merger.merge()).await??;
+```
 
 ## Coming from PHP
 
@@ -83,6 +96,13 @@ From a handler, return `merged.download()` to make the browser save the file, or
 | `download()` | `merged.download()` |
 | `stream()` | `merged.inline()` |
 
+What differs:
+
+- Every step returns a `Result`, and a page that doesn't exist is `PdfMergeError::PageOutOfRange`.
+- Pages keep their size and rotation. There is no `$orientation` argument.
+- Links and other annotations are kept. FPDI, as the PHP package uses it, drops them.
+- Compressed cross-references (PDF 1.5 and later) are read without the commercial FPDI parser.
+
 ## Configuration
 
 | Variable | Default | Description |
@@ -90,18 +110,30 @@ From a handler, return `merged.download()` to make the browser save the file, or
 | `PDF_MERGER_COMPRESS` | `true` | Whether merged documents are compressed. |
 | `PDF_MERGER_FILE_NAME` | `merged.pdf` | The file name for downloads and inline display. |
 
-Apply them with `PdfMerger::with_config(&laravel::config().section::<PdfMergerConfig>().clone())`, or override them in `src/app.rs`:
+With the provider registered, start the merger from the settings instead of `PdfMerger::new()`:
 
 ```rust
-Application::configure()
-    .with_config(|config, _| {
-        config.section_mut::<laravel_pdfmerger::PdfMergerConfig>().compress = false;
-    })
+let config = laravel::config().section::<PdfMergerConfig>().clone();
+let merger = PdfMerger::with_config(&config);
+```
+
+To set them in code, add this to `configure()` in `src/app.rs`:
+
+```rust
+.with_config(|config, _| {
+    config.section_mut::<laravel_pdfmerger::PdfMergerConfig>().compress = false;
+})
 ```
 
 ## Limitations
 
-Pages, their content, fonts, images and annotations are copied. Bookmarks (outlines), form fields (AcroForm) and digital signatures from the source documents are not carried into the merged document yet.
+Pages, their content, fonts, images and annotations are copied. What belongs to the document and not to a page isn't carried over yet:
+
+- bookmarks (outlines), form fields (AcroForm; a filled field still shows its value, but can't be edited) and digital signatures,
+- the title and other metadata, page labels, attachments, accessibility tags and layer settings, so a layer hidden in the source shows,
+- links to a named destination, as browsers write them, and links to a page you left out: they stay on the page and open nothing.
+
+Fonts and images that a selected page shares with others are copied whole. When a PDF keeps the images of every page in one shared list, the ones of a page you left out are still in the merged file, though no page shows them.
 
 ## Command line
 
