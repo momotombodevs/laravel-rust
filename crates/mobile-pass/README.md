@@ -32,10 +32,15 @@ cargo add laravel-mobile-pass
 Register the service provider in `src/app.rs`. It adds the `MOBILE_PASS_*` settings, the Apple Wallet web service routes, and two migrations:
 
 ```rust
-Application::configure()
-    .with_providers(|providers| {
-        providers.add(laravel_mobile_pass::MobilePassServiceProvider);
+use laravel::Application;
+use laravel::foundation::ApplicationBuilder;
+use laravel_mobile_pass::MobilePassServiceProvider;
+
+pub fn configure() -> ApplicationBuilder {
+    Application::configure().with_providers(|providers| {
+        providers.add(MobilePassServiceProvider);
     })
+}
 ```
 
 Then run `laravel migrate` to create the `mobile_pass_passes` and `mobile_pass_apple_registrations` tables.
@@ -95,7 +100,7 @@ Authorize these routes the way you authorize the rest of your guest's data: anyo
 use laravel_mobile_pass::MobilePass;
 
 let report = MobilePass::update_event("concert-2026-12-20", |event| {
-    event.start_date = new_start;
+    event.start_date = new_start.clone();
 })
 .await?;
 
@@ -104,13 +109,15 @@ if !report.is_complete() {
 }
 ```
 
-`update_ticket` changes one guest's ticket, such as the name or ticket code:
+`update_ticket` changes one guest's ticket, such as the name or ticket code. It changes the stored ticket, not the copy your model was loaded with, and it can't change the event:
 
 ```rust
 pass.update_ticket(|ticket| ticket.attendee_name = "Ana María López".into()).await?;
 ```
 
-The `UpdateReport` counts the Apple devices that were notified, that could not be reached, and that no longer have the pass. The registrations of devices that no longer have the pass are deleted, as are those whose push token APNs rejects as `BadDeviceToken` or `DeviceTokenNotForTopic`. A device that could not be reached still gets the new version the next time Wallet refreshes the pass. In Google Wallet, `update_event` updates the event's class and `update_ticket` the guest's ticket, creating them if no link was generated yet. `GoogleUpdate::Failed` holds the error when Google refuses the change or can't be reached.
+The `UpdateReport` counts the Apple devices that were notified, that could not be reached, and that no longer have the pass. The registrations of devices that no longer have the pass are deleted, as are those whose push token APNs rejects as `BadDeviceToken` or `DeviceTokenNotForTopic`. A device that could not be reached still gets the new version the next time Wallet refreshes the pass. In Google Wallet, `update_event` updates the event's class and `update_ticket` the guest's ticket, creating them if no link was generated yet. The background color belongs to the class, so `update_ticket` changes it only in Apple Wallet. `GoogleUpdate::Failed` holds the error, with the reason Google gives, when Google refuses the change or can't be reached.
+
+The change is saved before any wallet is told. If Apple Wallet isn't configured where the update runs, such as in a queue worker without the certificate, every registered device counts in `apple_failed` and the reason is logged as a warning.
 
 Notifications go out 16 at a time while `update_event` runs. For an event with thousands of registered devices, call it from a queued job.
 
@@ -145,6 +152,8 @@ Passes carry this web service only when its URL is `https://`, because Wallet re
 | `MobilePass` model | `MobilePass` model, table `mobile_pass_passes` |
 | `AppleMobilePassRegistration` model | `AppleMobilePassRegistration` model, table `mobile_pass_apple_registrations` |
 | `/passkit/v1/...` routes | `/mobile-pass/v1/...` routes |
+
+What the PHP package has and this one doesn't is under [Limitations](#limitations).
 
 ## Configuration
 
@@ -181,7 +190,7 @@ Application::configure()
 - Every pass has its own authentication token: 32 bytes from the operating system's random number generator, stored encrypted with `APP_KEY` and compared in constant time. The web service answers `401` to a missing or wrong `Authorization: ApplePass <token>`, an unknown serial number, and a foreign pass type alike, so it never reveals which serial numbers exist.
 - Path parameters are checked before any query: device IDs are 1 to 128 letters and digits, serial numbers 1 to 64 letters, digits, `.`, `_` or `-`, and push tokens up to 200 hex digits.
 - Apple sends no credentials when it lists a device's updated passes, so that endpoint answers anyone who knows a device's library identifier, a random value Wallet generates. It returns serial numbers only.
-- Certificates, keys, passwords, authentication tokens and push tokens never appear in logs or error messages. Push tokens are kept out of serialized models.
+- Certificates, keys, passwords, authentication tokens and push tokens never appear in this package's logs or error messages. Push tokens are kept out of serialized models. Laravel's HTTP client logs the URL of every request at the `debug` level, and APNs takes the push token in the URL, so don't enable `laravel::http::client=debug` in production.
 - Image files are only read by their fixed names, so nothing a guest controls becomes a path.
 - A ticket holder has the pass's token, so they could register devices with made-up push tokens to slow every update. Each pass keeps at most `MOBILE_PASS_APPLE_MAX_DEVICES_PER_PASS` registrations (the oldest is replaced, so a guest re-adding the pass still works), and push tokens APNs rejects as invalid are deleted on the next update. Apple's web service specification sets no limit of its own.
 - The `/mobile-pass` routes are throttled per client, including the unauthenticated log endpoint. Set `MOBILE_PASS_THROTTLE_PER_MINUTE=0` only if your application throttles them another way.

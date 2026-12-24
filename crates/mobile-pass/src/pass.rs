@@ -22,9 +22,11 @@ const REGISTRATIONS_PER_QUERY: usize = 1000;
 
 /// Builds an event ticket for both wallets and saves it as a [`MobilePass`].
 ///
-/// ```ignore
+/// ```no_run
 /// use laravel_mobile_pass::EventTicketPassBuilder;
 ///
+/// # struct Guest { name: String, ticket_code: String }
+/// # async fn issue(guest: Guest) -> laravel::Result<()> {
 /// let pass = EventTicketPassBuilder::new("concert-2026-12-20")
 ///     .event_name("Lakeside Concert")
 ///     .event_start_date("2026-12-20T19:00:00-06:00[America/Managua]".parse()?)
@@ -33,6 +35,9 @@ const REGISTRATIONS_PER_QUERY: usize = 1000;
 ///     .barcode(&guest.ticket_code)
 ///     .save()
 ///     .await?;
+/// # let _ = pass;
+/// # Ok(())
+/// # }
 /// ```
 #[derive(Debug, Clone)]
 #[must_use]
@@ -220,8 +225,8 @@ pub struct UpdateReport {
     pub passes: usize,
     /// Apple devices told to fetch the new pass.
     pub apple_notified: usize,
-    /// Apple devices that could not be told; they still get the new pass the next time Wallet
-    /// refreshes it.
+    /// Apple devices that could not be told, all of them when Apple Wallet is not configured; they
+    /// still get the new pass the next time Wallet refreshes it.
     pub apple_failed: usize,
     /// Apple devices that no longer have the pass, whose registrations were deleted.
     pub apple_unregistered: usize,
@@ -295,8 +300,14 @@ impl MobilePass {
     /// devices and Google Wallet. To change the event itself, use
     /// [`update_event`](Self::update_event), which changes every ticket of the event.
     ///
-    /// ```ignore
+    /// The change applies to the stored ticket, and the model is loaded again with the result.
+    ///
+    /// ```no_run
+    /// # async fn rename(pass: &mut laravel_mobile_pass::MobilePass) -> laravel::Result<()> {
     /// let report = pass.update_ticket(|ticket| ticket.attendee_name = "Ana María López".into()).await?;
+    /// # let _ = report;
+    /// # Ok(())
+    /// # }
     /// ```
     pub async fn update_ticket(
         &mut self,
@@ -341,11 +352,16 @@ impl MobilePass {
     /// then tells every registered Apple device and updates the event in Google Wallet, which
     /// shows the change on every saved ticket.
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # use laravel_mobile_pass::MobilePass;
+    /// # async fn postpone(new_start: laravel::time::ZonedDateTime) -> laravel::Result<()> {
     /// let report = MobilePass::update_event("concert-2026-12-20", |event| {
-    ///     event.start_date = "2026-12-20T20:00:00-06:00[America/Managua]".parse().unwrap();
+    ///     event.start_date = new_start.clone();
     /// })
     /// .await?;
+    /// # let _ = report;
+    /// # Ok(())
+    /// # }
     /// ```
     pub async fn update_event(
         event_id: &str,

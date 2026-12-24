@@ -10,11 +10,14 @@ laravel::db::migrations!(fn migrations = "database/migrations");
 /// services, the Apple Wallet web service under `/mobile-pass/v1`, and the
 /// `mobile_pass_passes` and `mobile_pass_apple_registrations` migrations.
 ///
-/// ```ignore
-/// Application::configure()
-///     .with_providers(|providers| {
-///         providers.add(laravel_mobile_pass::MobilePassServiceProvider);
-///     })
+/// ```no_run
+/// use laravel::Application;
+/// use laravel_mobile_pass::MobilePassServiceProvider;
+///
+/// let app = Application::configure().with_providers(|providers| {
+///     providers.add(MobilePassServiceProvider);
+/// });
+/// # let _ = app;
 /// ```
 #[derive(Debug, Clone, Copy, Default)]
 pub struct MobilePassServiceProvider;

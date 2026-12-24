@@ -25,6 +25,9 @@ include = [
 [package.metadata.release]
 verify = false
 
+[package.metadata.docs.rs]
+features = ["laravel-rust/database-sqlite"]
+
 [dependencies]
 laravel-rust = { workspace = true, features = ["database"] }
 thiserror = { workspace = true }
