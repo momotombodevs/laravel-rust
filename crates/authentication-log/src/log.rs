@@ -178,8 +178,12 @@ impl AuthenticationLog {
             .await
     }
 
-    /// Delete every entry older than `AUTHENTICATION_LOG_PURGE_DAYS` days, and return how many
+    /// Delete the entries older than `AUTHENTICATION_LOG_PURGE_DAYS` days, and return how many
     /// were deleted. The `authentication-log:purge` command calls it.
+    ///
+    /// Each user's last successful sign-in is kept, however old it is. Without it, the user would
+    /// look like one who never signed in, and a sign-in from a new device would send no
+    /// [`NewDevice`] notification. [`forget_user`](Self::forget_user) deletes it too.
     ///
     /// # Errors
     ///
@@ -188,8 +192,15 @@ impl AuthenticationLog {
     pub async fn purge() -> laravel::Result<u64> {
         let cutoff = purge_cutoff(&laravel::now(), settings()?.purge_days)?;
 
+        let last_sign_ins = db::table(TABLE)
+            .select((col("id").max().alias("id"),))
+            .filter(col("login_successful").eq(true))
+            .group_by(["user_id"]);
+        // MySQL doesn't let a delete read the table it deletes from, except as a derived table.
+        let kept = db::table(db::sub(last_sign_ins, "last_sign_ins")).select(["id"]);
+
         db::table(TABLE)
-            .filter(col("login_at").lt(cutoff))
+            .filter(col("login_at").lt(cutoff) & col("id").is_not_in(kept))
             .delete()
             .await
     }

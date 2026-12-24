@@ -394,6 +394,32 @@ async fn purge_deletes_only_entries_older_than_the_purge_window(app: Application
     );
 }
 
+#[laravel::test(app = create)]
+async fn purge_keeps_the_last_sign_in_so_a_new_device_is_still_noticed(app: Application) {
+    let notifications = notification::fake();
+    sign_in(&app, 7, OFFICE, PHONE).await;
+    app.travel(1.day());
+    sign_in(&app, 7, OFFICE, LAPTOP).await;
+    post_from(&app, "/failed/7", OFFICE, LAPTOP).await;
+    post_from(&app, "/failed/8", OFFICE, LAPTOP).await;
+    app.post("/failed").with_ip(HOME).await.assert_ok();
+    let sent = notifications.sent::<NewDevice>().len();
+    app.travel(400.days());
+
+    assert_eq!(AuthenticationLog::purge().await.unwrap(), 4);
+    assert_eq!(AuthenticationLog::purge().await.unwrap(), 0);
+
+    let kept = AuthenticationLog::for_user(7, 10).await.unwrap();
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0].user_agent, LAPTOP);
+    sign_in(&app, 7, HOME, PHONE).await;
+    assert_eq!(notifications.sent::<NewDevice>().len(), sent + 1);
+
+    assert_eq!(AuthenticationLog::purge().await.unwrap(), 1);
+    assert_eq!(AuthenticationLog::forget_user(7).await.unwrap(), 1);
+    app.assert_database_count(TABLE, 0).await;
+}
+
 #[laravel::test]
 async fn purge_refuses_a_window_of_zero_days() {
     let app = configure()
