@@ -4,18 +4,19 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use laravel::context::{self, Context};
-use sentry::protocol::Level;
+use sentry::protocol::{Event, Level};
 use sentry::types::Uuid;
 use sentry::{
-    Client, ClientOptions, EventSamplingStrategy, Hub, Scope, TracesSamplingStrategy,
+    Client, ClientOptions, Envelope, EventSamplingStrategy, Hub, Scope, TracesSamplingStrategy,
     TransportFactory,
 };
 
 use crate::config::Settings;
 use crate::event::{self, JOB_KEY, JobDetails, USER_EMAIL_KEY};
 use crate::provider::ConfigureOptions;
+use crate::transport::{self, HttpTransportFactory, within};
 
-pub(crate) const FLUSH_TIMEOUT: Duration = Duration::from_secs(2);
+const FLUSH_TIMEOUT: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Default)]
 pub(crate) struct Handle(OnceLock<Sentry>);
@@ -51,11 +52,15 @@ struct Inner {
     client: Arc<Client>,
     hub: Arc<Hub>,
     settings: Settings,
+    custom_transport: bool,
 }
 
 impl Drop for Inner {
     fn drop(&mut self) {
-        self.client.close(None);
+        let client = Arc::clone(&self.client);
+        within(client.options().shutdown_timeout, move || {
+            client.close(None)
+        });
     }
 }
 
@@ -91,6 +96,10 @@ impl Sentry {
         if let Some(configure) = configure {
             options = configure(options);
         }
+        let custom_transport = options.transport.is_some();
+        options
+            .transport
+            .get_or_insert_with(|| Arc::new(HttpTransportFactory));
         settings.send_default_pii = options.send_default_pii;
         settings.tracing = !matches!(
             options.traces_sampling_strategy,
@@ -107,6 +116,7 @@ impl Sentry {
             client,
             hub,
             settings,
+            custom_transport,
         }))
     }
 
@@ -122,19 +132,11 @@ impl Sentry {
     }
 
     /// The hub for the work at hand: the request's own hub while a request is handled, which
-    /// carries its URL, headers and breadcrumbs, and the application's hub otherwise.
+    /// carries its URL, headers and breadcrumbs, the job's, scheduled task's or background work's
+    /// own while one runs, and the application's hub otherwise.
     #[must_use]
     pub fn hub(&self) -> Arc<Hub> {
-        let current = Hub::current();
-        let is_ours = current
-            .client()
-            .is_some_and(|client| Arc::ptr_eq(&client, &self.0.client));
-
-        if is_ours {
-            current
-        } else {
-            Arc::clone(&self.0.hub)
-        }
+        current_hub(&self.0.hub)
     }
 
     /// Reports an error the way the error handler does, with its causes, where it happened, its
@@ -162,10 +164,48 @@ impl Sentry {
         self.hub().capture_message(message, level)
     }
 
-    /// Waits until the events sent so far have been delivered, for up to `timeout`. Returns whether
-    /// they were. It blocks the thread, so call it from `laravel::task::spawn_blocking` in async code.
+    /// Waits until the queue of events is empty, for up to `timeout`. Returns whether it is, not
+    /// whether Sentry accepted the events: `sentry:test` checks that. It blocks the thread, so call
+    /// it from `laravel::task::spawn_blocking` in async code.
     pub fn flush(&self, timeout: Duration) -> bool {
-        self.0.client.flush(Some(timeout))
+        let client = Arc::clone(&self.0.client);
+
+        within(timeout, move || client.flush(Some(timeout))).unwrap_or(false)
+    }
+
+    /// The event a message makes, or `None` when the sample rate or `before_send` drops it.
+    pub(crate) fn prepare_message(&self, message: &str, level: Level) -> Option<Event<'static>> {
+        let event = Event {
+            message: Some(message.to_owned()),
+            level,
+            ..Event::default()
+        };
+        let scope = self.hub().configure_scope(|scope| scope.clone());
+
+        self.0.client.prepare_event(event, Some(&scope))
+    }
+
+    /// Sends an event ahead of the queue and waits until Sentry accepts it, or until a custom
+    /// transport delivers it. Returns why it wasn't.
+    pub(crate) async fn deliver(&self, event: Event<'static>) -> Result<(), String> {
+        let envelope = Envelope::from(event);
+        if !self.0.custom_transport {
+            return transport::post(self.0.client.options(), &envelope).await;
+        }
+
+        let sentry = self.clone();
+        let delivered = laravel::task::spawn_blocking(move || {
+            sentry.0.client.send_envelope(envelope);
+            sentry.flush(FLUSH_TIMEOUT)
+        });
+        match delivered.await {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(format!(
+                "the transport didn't deliver it within {} seconds",
+                FLUSH_TIMEOUT.as_secs()
+            )),
+            Err(error) => Err(error.to_string()),
+        }
     }
 
     pub(crate) fn application_hub(&self) -> &Arc<Hub> {
@@ -178,6 +218,30 @@ impl Sentry {
 
     pub(crate) fn settings(&self) -> &Settings {
         &self.0.settings
+    }
+}
+
+/// The thread's hub when it sends to the application's client, or the application's hub.
+pub(crate) fn current_hub(application_hub: &Arc<Hub>) -> Arc<Hub> {
+    ours_or(Hub::current(), application_hub)
+}
+
+/// The process's hub, which has what the application set while it started, when it sends to the
+/// application's client, or the application's hub.
+pub(crate) fn process_hub(application_hub: &Arc<Hub>) -> Arc<Hub> {
+    ours_or(Hub::main(), application_hub)
+}
+
+fn ours_or(hub: Arc<Hub>, application_hub: &Arc<Hub>) -> Arc<Hub> {
+    let is_ours = match (hub.client(), application_hub.client()) {
+        (Some(client), Some(application)) => Arc::ptr_eq(&client, &application),
+        _ => false,
+    };
+
+    if is_ours {
+        hub
+    } else {
+        Arc::clone(application_hub)
     }
 }
 

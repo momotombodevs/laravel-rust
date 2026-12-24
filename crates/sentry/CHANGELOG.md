@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.1 - 2026-12-24
+
+- Fixed: the application no longer keeps running after it should stop when Sentry accepts a connection and never answers. It stops once `shutdown_timeout` is over, and `Sentry::flush` keeps to its timeout even when the queue is full.
+- Fixed: an event Sentry doesn't answer is given up after five seconds, two of them to connect, instead of holding back every later event.
+- Fixed: `sentry:test` checks Sentry's answer. It said the event was sent even when the server couldn't be reached or answered with an error.
+- Security: with `SENTRY_SEND_DEFAULT_PII` off, more secrets, email addresses and client addresses are left out: query string keys such as `key`, `jwt`, `sid`, `sig`, `pass` and `email`, and headers such as `fly-client-ip`, `x-cluster-client-ip`, `x-original-forwarded-for`, `x-user-email` and `x-original-url`. The README has the full rules.
+- Security: an event of a job carries only the breadcrumbs of that job, not those of jobs that ran before it on the same thread.
+- Security: so does an event of a scheduled task, a tick, work started with `laravel::task::background`, or a streamed response that fails part way. They could carry log lines of other requests that ran on the same thread, with their paths. An error in a streamed response now also carries its request.
+- Changed: with tracing on, work started with `laravel::task::background` is no longer a span of the request that started it.
+- Documented: the queue holds 30 events and drops new ones while it is full, and how to make it larger.
+- Added the copyright notice of `sentry/sentry-laravel` to the license.
+
 ## 0.1.0 - 2026-12-09
 
 - Report every failure the error handler reports to Sentry: `5xx` errors, handler panics, jobs that fail for good, failed commands, and `laravel::report`.

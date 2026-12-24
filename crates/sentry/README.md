@@ -20,12 +20,14 @@ Register the service provider in `src/app.rs`:
 
 ```rust
 use laravel::Application;
+use laravel::foundation::ApplicationBuilder;
 use sentry_laravel_rust::SentryServiceProvider;
 
-Application::configure()
-    .with_providers(|providers| {
+pub fn configure() -> ApplicationBuilder {
+    Application::configure().with_providers(|providers| {
         providers.add(SentryServiceProvider::new());
     })
+}
 ```
 
 Set your project's DSN in `.env`, and check that events arrive:
@@ -80,12 +82,18 @@ Every event is marked as unhandled (`handled: false`), including errors passed t
 
 By default, `SENTRY_SEND_DEFAULT_PII` is `false`, as in [Sentry's guidance on sensitive data](https://docs.sentry.io/platforms/rust/data-management/sensitive-data/), and the package leaves out:
 
-- request headers whose name contains, in any letter case, any of `auth`, `token`, `secret`, `password`, `passwd`, `key`, `session`, `cookie`, `csrf`, `xsrf`, `signature` or `credential`. That covers `authorization`, `cookie`, `x-csrf-token`, `x-api-key`, `x-auth-token`, `x-goog-api-key`, `x-amz-security-token`, `stripe-signature`, `x-hub-signature-256` and the like;
-- the headers that carry the client's address: `x-forwarded-for`, `x-real-ip`, `forwarded`, `cf-connecting-ip`, `true-client-ip` and `x-client-ip`;
+- request headers whose name looks secret: `authorization`, `cookie`, `x-csrf-token`, `x-api-key`, `x-user-email`, `x-goog-api-key`, `x-amz-security-token`, `stripe-signature` and the like (see the list below), or contains `cookie` or `key`;
+- the headers that carry the client's address: `forwarded`, any whose name contains `forwarded-for`, `clientip` or `socketip`, and any that has the word `ip`, `ipv4`, `ipv6`, `addr` or `address`, such as `x-real-ip`, `cf-connecting-ip`, `fly-client-ip`, `x-cluster-client-ip` or `cloudfront-viewer-address`;
+- the headers in which a proxy repeats the URL with its query string: `x-original-url`, `x-original-uri`, `x-rewrite-url` and `x-forwarded-uri`;
 - the client's IP address;
 - the user's email address;
-- the values of query string keys that look secret, in the request and in the `referer` header. A key is filtered when it contains, in any letter case and with `-` read as `_`, any of `password`, `passwd`, `pwd`, `secret`, `token`, `api_key`, `apikey`, `access_key`, `private_key`, `auth`, `credential`, `session`, `sessid`, `signature`, `csrf` or `xsrf`, or when it is exactly `code` or `otp`. Its value is replaced with `[Filtered]`: `?page=2&api_key=abc` is sent as `?page=2&api_key=[Filtered]`. A `referer` that isn't a valid URL is sent as `[Filtered]`;
+- the values of query string keys that look secret, or that are exactly `code`, in the request and in the `referer` header. The value is replaced with `[Filtered]`: `?page=2&api_key=abc` is sent as `?page=2&api_key=[Filtered]`. A `referer` that isn't a valid URL is sent as `[Filtered]`;
 - path segments that look like tokens, in the URL, the `referer` and the transaction name: a segment of 20 characters or more with both letters and digits, such as a password reset token or a UUID, is sent as `*`. `/reset-password/9f86d0…` is sent as `/reset-password/*`.
+
+The name of a header or a query string key looks secret, in any letter case, when it:
+
+- contains, with `-` read as `_`, `access_key`, `accesskey`, `api_key`, `apikey`, `auth`, `bearer`, `credential`, `csrf`, `email`, `identity`, `jwt`, `passwd`, `password`, `private_key`, `privatekey`, `pwd`, `remember`, `saml`, `secret`, `sessid`, `session`, `signature`, `token` or `xsrf`;
+- or has the whole word `key`, `keys`, `otp`, `pass`, `sid`, `sig` or `sso`, as in `license_key`, `licenseKey` or `license[key]`, but not `keyword`.
 
 > [!WARNING]
 > With `SENTRY_SEND_DEFAULT_PII=true`, all of the above is sent as it is, including `authorization` headers, session cookies and secret query values. Turn it on only when your Sentry project is allowed to store them, and consider [server-side scrubbing](https://docs.sentry.io/security-legal-pii/scrubbing/) as well.
@@ -96,7 +104,7 @@ Whatever the setting, these are sent as your code wrote them, so keep personal d
 
 - exception messages and `.context(..)` messages;
 - the context's values (use `laravel::context::add_hidden` for anything personal: hidden values are never sent);
-- the messages of `info` and `warn` log lines, which become breadcrumbs (turn them off with `SENTRY_BREADCRUMBS_LOGS_ENABLED=false`);
+- the messages of `info` and `warn` log lines, which become breadcrumbs (turn them off with `SENTRY_BREADCRUMBS_LOGS_ENABLED=false`). The framework's own line about a request, written in the `local` environment, has its path as it came. An error in work started with `tokio::spawn` may also carry log lines of other such work that ran on the same thread;
 - the server's host name, as `server_name`. Replace it with [`with_options`](#sentry-options) (`options.server_name(..)`) if it identifies something you'd rather not send.
 
 To drop or edit events before they leave the application, use `before_send` in [`with_options`](#sentry-options).
@@ -137,7 +145,7 @@ pub async fn legacy_checkout(sentry: Inject<Sentry>) -> &'static str {
 
 To report an error, pass it to `laravel::report(error)`: it goes through the error handler, so it is logged and reported like any other failure.
 
-`Sentry::current()` returns the service in code that runs inside the application, such as handlers, middleware, jobs and commands. It returns `None` without a DSN, and in a task spawned with `tokio::spawn`, which runs outside the application's context. `sentry.hub()` is the request's own hub while a request is handled, for anything else the `sentry` crate offers, such as `configure_scope`. The crate is re-exported as `sentry_laravel_rust::sentry`, so you don't need to add it to your `Cargo.toml`.
+`Sentry::current()` returns the service in code that runs inside the application, such as handlers, middleware, jobs and commands. It returns `None` without a DSN, and in a task spawned with `tokio::spawn`, which runs outside the application's context. `sentry.hub()` is the request's own hub while a request is handled, and the job's own while a worker runs one, for anything else the `sentry` crate offers, such as `configure_scope`. The crate is re-exported as `sentry_laravel_rust::sentry`, so you don't need to add it to your `Cargo.toml`.
 
 ## Performance
 
@@ -221,7 +229,9 @@ Keep the DSN, the environment, the release and the sample rates in their variabl
 laravel sentry:test
 ```
 
-It sends an event, waits up to two seconds for Sentry to accept it, and prints its ID. It exits with status `1` when `SENTRY_DSN` is not set, when the sample rate or a `before_send` set with `with_options` drops the event, or when the event can't be delivered.
+It sends an event, waits up to five seconds for Sentry's answer, and prints the event's ID once Sentry has accepted it. It exits with status `1`, and says why, when `SENTRY_DSN` is not set, when the sample rate or a `before_send` set with `with_options` drops the event, when Sentry can't be reached, or when it answers with an error, such as a `403` for a wrong key.
+
+With a `transport` of your own, it checks that the transport delivered the event within two seconds, but not what Sentry answered.
 
 ## Middleware
 
@@ -235,7 +245,19 @@ The provider adds two middleware when `SENTRY_DSN` is set: `capture_request` to 
 
 ## Delivery
 
-Events are queued and sent in the background, so reporting never makes a request wait. When the application stops, events still queued are sent for up to two seconds, so failures of short commands are not lost. Change that limit with `shutdown_timeout` in [`with_options`](#sentry-options). To wait for delivery yourself, call `sentry.flush(timeout)`, which blocks the thread: in async code, call it inside `laravel::task::spawn_blocking`.
+Events are queued and sent in the background, so reporting never makes a request wait. When the application stops, events still queued are sent for up to two seconds, so failures of short commands are not lost. The application then stops even if Sentry hasn't answered. Change that limit with `shutdown_timeout` in [`with_options`](#sentry-options).
+
+As in Sentry's PHP SDK, each event has two seconds to connect and five in all. An event that takes longer, or that Sentry refuses, is given up: the package doesn't retry it.
+
+The queue holds 30 events. While it is full, as when a command reports hundreds of errors in a row, new events are dropped without a warning. If your application reports in bursts, make it larger:
+
+```rust
+SentryServiceProvider::new().with_options(|options| options.transport_channel_capacity(1000))
+```
+
+A larger queue takes memory while Sentry is slow, and may need a longer `shutdown_timeout` to be sent when the application stops. To wait for delivery yourself, call `sentry.flush(timeout)`, which blocks the thread: in async code, call it inside `laravel::task::spawn_blocking`. It returns `true` when the queue is empty, not when Sentry has accepted the events.
+
+These limits are the package's own transport's. A `transport` you set in `with_options` keeps its own.
 
 ## Coming from PHP
 
@@ -253,17 +275,19 @@ Events are queued and sent in the background, so reporting never makes a request
 | `\Sentry\captureException($e)` | `laravel::report(error)` |
 | `\Sentry\configureScope(fn ($scope) => $scope->setUser([...]))` | `sentry_laravel_rust::set_user(id)` |
 
+For what `sentry/sentry-laravel` does and this package doesn't, see [Limitations](#limitations).
+
 ## Limitations
 
 Version 0.1 doesn't include:
 
-- transactions for queued jobs, commands and scheduled tasks (their errors are reported, they aren't traced), and spans for database queries, which the framework logs at the `debug` level;
+- transactions for queued jobs, commands, scheduled tasks and background work (their errors are reported, they aren't traced), and spans for database queries, which the framework logs at the `debug` level;
 - `sentry-trace` and `baggage` headers on outgoing requests;
 - Sentry's [structured logs](https://docs.sentry.io/platforms/rust/logs/), metrics, profiling, cron monitors and release health sessions;
 - stack traces with more than one frame (see [What is reported](#what-is-reported));
 - request bodies and uploaded files, which are never sent.
 
-Each request has breadcrumbs of its own. Outside requests, as in a queue worker, breadcrumbs are kept per thread, as the `sentry` crate does, so a job's event may also show log lines of an earlier job that ran on the same thread.
+Each request, job a worker runs, scheduled task, [tick](https://laravel.com/rust/docs/tasks#ticks) and work started with `laravel::task::background` has breadcrumbs of its own. A job on the `sync` connection shares those of the request or command that dispatched it. In other commands, and in work started with `tokio::spawn`, breadcrumbs are kept per thread, as the `sentry` crate does, so an event may also show log lines of other work that ran on the same thread.
 
 ## Compatibility
 

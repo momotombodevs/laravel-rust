@@ -321,6 +321,30 @@ async fn personal_headers_ip_and_secret_query_values_stay_out_by_default() {
 }
 
 #[laravel::test]
+async fn keys_tokens_emails_and_proxied_addresses_stay_out_by_default() {
+    let transport = TestTransport::new();
+    let app = create(&transport);
+
+    app.get("/orders/1042/charge?page=2&key=secret&jwt=secret&email=secret%40example.com")
+        .header("x-cluster-client-ip", "203.0.113.9")
+        .header("fly-client-ip", "203.0.113.9")
+        .header("x-original-forwarded-for", "203.0.113.9")
+        .header("x-user-email", "secret@example.com")
+        .await
+        .assert_server_error();
+
+    let event = only(transport.fetch_and_clear_events());
+    let request = event.request.unwrap();
+    assert_eq!(
+        request.query_string.as_deref(),
+        Some("page=2&key=[Filtered]&jwt=[Filtered]&email=[Filtered]")
+    );
+    let sent = format!("{:?}", request.headers);
+    assert!(!sent.contains("203.0.113.9"), "{sent}");
+    assert!(!sent.contains("secret"), "{sent}");
+}
+
+#[laravel::test]
 async fn personal_data_is_sent_when_allowed() {
     let transport = TestTransport::new();
     let app = configure(transport.clone())

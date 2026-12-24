@@ -18,7 +18,7 @@ No. Only failures the error handler reports reach Sentry: `5xx` errors, panics, 
 
 ### How do I check that Sentry receives events?
 
-Run `laravel sentry:test`. It sends an event, waits up to two seconds for Sentry to accept it and prints its ID, or exits with status `1` and the reason.
+Run `laravel sentry:test`. It sends an event, waits up to five seconds for Sentry to accept it and prints its ID, or exits with status `1` and the reason.
 
 ### Does it send passwords, cookies or IP addresses?
 
