@@ -128,6 +128,255 @@ fn keeps_inherited_page_size_and_fonts() {
     );
 }
 
+fn reference(id: u32) -> Object {
+    Object::Reference((id, 0))
+}
+
+/// A page whose content is object `content`, in the page tree of [`document`].
+fn page(content: u32) -> lopdf::Dictionary {
+    dictionary! { "Type" => "Page", "Parent" => reference(1), "Contents" => reference(content) }
+}
+
+fn text(text: &str) -> Object {
+    let content = Content {
+        operations: vec![
+            Operation::new("BT", vec![]),
+            Operation::new("Tf", vec!["F1".into(), 24.into()]),
+            Operation::new("Tj", vec![Object::string_literal(text)]),
+            Operation::new("ET", vec![]),
+        ],
+    };
+    Stream::new(dictionary! {}, content.encode().unwrap()).into()
+}
+
+/// A PDF written object by object, to reproduce what damaged and unusual files contain.
+/// Object 1 is the page tree, with `kids`, and object 2 the catalog.
+fn document(kids: &[u32], objects: Vec<(u32, Object)>) -> Vec<u8> {
+    let font = dictionary! { "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Courier" };
+    let mut doc = Document::with_version("1.5");
+    doc.objects.insert(
+        (1, 0),
+        Object::Dictionary(dictionary! {
+            "Type" => "Pages",
+            "Kids" => kids.iter().map(|&id| reference(id)).collect::<Vec<_>>(),
+            "Count" => u32::try_from(kids.len()).unwrap(),
+            "Resources" => dictionary! { "Font" => dictionary! { "F1" => font } },
+            "MediaBox" => vec![0.into(), 0.into(), 595.into(), 842.into()],
+        }),
+    );
+    doc.objects.insert(
+        (2, 0),
+        Object::Dictionary(dictionary! { "Type" => "Catalog", "Pages" => reference(1) }),
+    );
+    for (id, object) in objects {
+        doc.objects.insert((id, 0), object);
+    }
+    doc.max_id = doc.objects.keys().map(|id| id.0).max().unwrap();
+    doc.trailer.set("Root", reference(2));
+
+    let mut bytes = Vec::new();
+    doc.save_to(&mut bytes).unwrap();
+    bytes
+}
+
+fn merge(bytes: Vec<u8>, pages: Pages) -> Result<Vec<u8>, PdfMergeError> {
+    let merged = PdfMerger::new().add_bytes(bytes, pages)?.merge()?;
+    Ok(merged.into_bytes())
+}
+
+#[test]
+fn a_reference_to_a_missing_object_never_reaches_another_document() {
+    // Whatever number the reference has, it must not end up naming an object of the PDF
+    // merged before, whose first page was left out.
+    for missing in 3..20 {
+        let mut kid = page(20);
+        kid.set("Contents", vec![reference(20), reference(missing)]);
+        let other = document(&[21], vec![(20, text("B p1")), (21, kid.into())]);
+
+        let merged = PdfMerger::new()
+            .add_bytes(pdf("SECRET", 2), Pages::list([2]))
+            .unwrap()
+            .add_bytes(other, Pages::All)
+            .unwrap()
+            .merge()
+            .unwrap();
+
+        assert_eq!(
+            page_texts(merged.as_bytes()),
+            ["SECRET p2", "B p1"],
+            "with a reference to object {missing}"
+        );
+    }
+}
+
+#[test]
+fn a_page_listed_twice_in_a_document_is_kept_twice() {
+    let bytes = document(
+        &[8, 8, 7, 6],
+        vec![
+            (3, text("four")),
+            (4, text("five")),
+            (5, text("six")),
+            (6, page(3).into()),
+            (7, page(4).into()),
+            (8, page(5).into()),
+        ],
+    );
+
+    let merged = merge(bytes, Pages::All).unwrap();
+
+    assert_eq!(page_texts(&merged), ["six", "six", "five", "four"]);
+}
+
+#[test]
+fn links_follow_their_page_and_never_open_another_one() {
+    let link = |to: u32| {
+        Object::Dictionary(dictionary! {
+            "Type" => "Annot", "Subtype" => "Link",
+            "Rect" => vec![0.into(), 0.into(), 9.into(), 9.into()],
+            "Dest" => vec![reference(to), "Fit".into()],
+        })
+    };
+    let mut second = page(4);
+    second.set("Annots", vec![reference(9), reference(10)]);
+    let bytes = document(
+        &[6, 7, 8],
+        vec![
+            (3, text("one")),
+            (4, text("two")),
+            (5, text("three")),
+            (6, page(3).into()),
+            (7, second.into()),
+            (8, page(5).into()),
+            (9, link(6)),
+            (10, link(8)),
+        ],
+    );
+
+    let merged = merge(bytes, Pages::list([3, 2])).unwrap();
+
+    let doc = Document::load_mem(&merged).unwrap();
+    let pages = doc.get_pages();
+    let annotations = doc.get_page_annotations(pages[&2]).unwrap();
+    let targets: Vec<&Object> = annotations
+        .iter()
+        .map(|link| &link.get(b"Dest").unwrap().as_array().unwrap()[0])
+        .collect();
+    assert_eq!(targets, [&Object::Null, &Object::Reference(pages[&1])]);
+}
+
+#[test]
+fn form_values_of_pages_left_out_are_left_out() {
+    let field = |name: &str, value: &str| {
+        Object::Dictionary(dictionary! {
+            "Type" => "Annot", "Subtype" => "Widget", "FT" => "Tx", "Parent" => reference(9),
+            "T" => Object::string_literal(name), "V" => Object::string_literal(value),
+            "Rect" => vec![0.into(), 0.into(), 9.into(), 9.into()],
+        })
+    };
+    let (mut first, mut second) = (page(3), page(4));
+    first.set("Annots", vec![reference(7)]);
+    second.set("Annots", vec![reference(8)]);
+    let bytes = document(
+        &[5, 6],
+        vec![
+            (3, text("one")),
+            (4, text("two")),
+            (5, first.into()),
+            (6, second.into()),
+            (7, field("salary", "SECRET")),
+            (8, field("name", "Ana")),
+            (
+                9,
+                Object::Dictionary(dictionary! {
+                    "T" => Object::string_literal("form"),
+                    "Kids" => vec![reference(7), reference(8)],
+                }),
+            ),
+        ],
+    );
+
+    let merged = merge(bytes, Pages::list([2])).unwrap();
+
+    let doc = Document::load_mem(&merged).unwrap();
+    let values: Vec<&[u8]> = doc
+        .objects
+        .values()
+        .filter_map(|object| object.as_dict().ok()?.get(b"V").ok()?.as_str().ok())
+        .collect();
+    assert_eq!(values, [b"Ana"]);
+}
+
+#[test]
+fn only_the_selected_pages_need_to_be_readable() {
+    // The second page doesn't exist, and the third one's parent doesn't either.
+    let mut orphan = page(4);
+    orphan.set("Parent", reference(77));
+    orphan.set("Resources", dictionary! {});
+    orphan.set("MediaBox", vec![0.into(), 0.into(), 200.into(), 100.into()]);
+    let bytes = document(
+        &[5, 99, 6],
+        vec![
+            (3, text("one")),
+            (4, text("three")),
+            (5, page(3).into()),
+            (6, orphan.into()),
+        ],
+    );
+
+    assert_eq!(
+        page_texts(&merge(bytes.clone(), Pages::list([1])).unwrap()),
+        ["one"]
+    );
+    let merged = Document::load_mem(&merge(bytes.clone(), Pages::list([3])).unwrap()).unwrap();
+    assert_eq!(merged.get_pages().len(), 1);
+
+    let error = merge(bytes, Pages::All).unwrap_err();
+    assert!(matches!(error, PdfMergeError::Unreadable { .. }));
+    assert!(error.to_string().contains("page 2"), "{error}");
+}
+
+#[test]
+fn a_wrong_password_is_not_reported_as_a_missing_one() {
+    use lopdf::Permissions;
+    use lopdf::encryption::{EncryptionState, EncryptionVersion};
+
+    let mut doc = Document::load_mem(&pdf("A", 1)).unwrap();
+    let id = Object::string_literal("0123456789abcdef");
+    doc.trailer.set("ID", vec![id.clone(), id]);
+    let version = EncryptionVersion::V2 {
+        document: &doc,
+        owner_password: "owner",
+        user_password: "user",
+        key_length: 128,
+        permissions: Permissions::all(),
+    };
+    let state = EncryptionState::try_from(version).unwrap();
+    doc.encrypt(&state).unwrap();
+    let mut locked = Vec::new();
+    doc.save_to(&mut locked).unwrap();
+
+    let opened = PdfMerger::new()
+        .add_bytes_with_password(&locked, "user", Pages::All)
+        .unwrap()
+        .merge()
+        .unwrap();
+    assert_eq!(page_texts(opened.as_bytes()), ["A p1"]);
+
+    for error in [
+        PdfMerger::new()
+            .add_bytes_with_password(&locked, "wrong", Pages::All)
+            .unwrap_err(),
+        PdfMerger::new().add_bytes(&locked, Pages::All).unwrap_err(),
+    ] {
+        assert!(matches!(error, PdfMergeError::Encrypted { .. }));
+        assert_eq!(
+            error.to_string(),
+            "`document 1` is encrypted, and its password is missing or wrong"
+        );
+    }
+}
+
 #[test]
 fn duplex_merge_starts_each_document_on_a_new_sheet() {
     let merged = PdfMerger::new()
@@ -140,10 +389,11 @@ fn duplex_merge_starts_each_document_on_a_new_sheet() {
         .duplex_merge()
         .unwrap();
 
-    // A has 3 pages, so a blank page follows it; B has 2; C is last, so nothing follows it.
+    // A and C end on an odd page, so a blank one follows them. C is last, and PHP pads it too:
+    // whatever is printed after the merged document also starts on a new sheet.
     assert_eq!(
         page_texts(merged.as_bytes()),
-        ["A p1", "A p2", "A p3", "", "B p1", "B p2", "C p1"]
+        ["A p1", "A p2", "A p3", "", "B p1", "B p2", "C p1", ""]
     );
 }
 

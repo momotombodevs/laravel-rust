@@ -4,11 +4,14 @@ use laravel::foundation::ServiceProvider;
 
 /// Registers the package's configuration with a Laravel application.
 ///
-/// ```ignore
-/// Application::configure()
-///     .with_providers(|providers| {
-///         providers.add(laravel_pdfmerger::PdfMergerServiceProvider);
-///     })
+/// ```no_run
+/// use laravel::Application;
+/// use laravel_pdfmerger::PdfMergerServiceProvider;
+///
+/// let app = Application::configure().with_providers(|providers| {
+///     providers.add(PdfMergerServiceProvider);
+/// });
+/// # let _ = app;
 /// ```
 ///
 /// The merger works without it; the provider only loads the `PDF_MERGER_*` settings.

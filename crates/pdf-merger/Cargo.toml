@@ -1,6 +1,6 @@
 [package]
 name = "laravel-pdfmerger"
-version = "0.1.0"
+version = "0.1.1"
 description = "Merge PDF files for Laravel Rust: whole documents or selected pages, from paths, bytes or storage disks. Rust port of webklex/laravel-pdfmerger. Community package, not affiliated with Laravel."
 readme = "README.md"
 keywords = ["laravel", "laravel-rust", "pdf", "merge"]
