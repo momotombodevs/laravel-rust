@@ -1,5 +1,7 @@
 use laravel::axum::body::{Body, HttpBody, to_bytes};
-use laravel::http::header::{CACHE_CONTROL, CONTENT_ENCODING, CONTENT_LENGTH, CONTENT_TYPE};
+use laravel::http::header::{
+    CACHE_CONTROL, CONTENT_DISPOSITION, CONTENT_ENCODING, CONTENT_LENGTH, CONTENT_TYPE,
+};
 use laravel::http::{HeaderValue, Method, Next, Request, Response, StatusCode};
 
 use crate::config::PageSpeedConfig;
@@ -78,8 +80,18 @@ fn is_optimizable(response: &Response, max_bytes: usize) -> bool {
         .flat_map(|directives| directives.split(','))
         .any(|directive| directive.trim().eq_ignore_ascii_case("no-transform"));
 
+    // Browsers save a page with any disposition but `inline` as a file.
+    let is_download = headers.get(CONTENT_DISPOSITION).is_some_and(|value| {
+        let kind = value.as_bytes().split(|byte| *byte == b';').next();
+        !kind
+            .unwrap_or_default()
+            .trim_ascii()
+            .eq_ignore_ascii_case(b"inline")
+    });
+
     response.status() == StatusCode::OK
         && !forbids_transform
+        && !is_download
         && !headers.contains_key(CONTENT_ENCODING)
         && !headers.contains_key("x-inertia")
         && headers
