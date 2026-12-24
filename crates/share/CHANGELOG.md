@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0 - 2026-12-24
+
+- Breaking: requires Laravel Rust 0.5. For Laravel Rust 0.2, stay on 0.1.
+- Breaking: `ShareConfig` is `#[non_exhaustive]`, so a new setting is no longer a breaking change. Change it with `config.section_mut`, as before; a struct literal no longer compiles.
+- Breaking: `ShareLink` is `#[non_exhaustive]`. Read its fields as before; a struct literal no longer compiles.
+
 ## 0.1.1 - 2026-12-24
 
 - Fixed: `Share::current_page` leaves out the query string when it makes the URL longer than 2048 bytes. The page answered `500`.

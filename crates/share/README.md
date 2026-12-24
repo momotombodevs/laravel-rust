@@ -170,11 +170,11 @@ Application::configure()
 
 ## Limitations
 
-Not in 0.1: icons, Pinterest and other networks the PHP package had, per-link `id` or `title` attributes, and a `class` argument for `share_links`. For your own markup, build it from `links()`.
+Not in 0.2: icons, Pinterest and other networks the PHP package had, per-link `id` or `title` attributes, and a `class` argument for `share_links`. For your own markup, build it from `links()`.
 
 ## Compatibility
 
-laravel-rust 0.2 and Rust 1.99 or newer.
+laravel-rust 0.5 and Rust 1.99 or newer. Version 0.1 of this package works with laravel-rust 0.2.
 
 ## Testing
 

@@ -34,6 +34,7 @@ pub struct Share {
 /// One network's share link. It serializes as `{"network": "whatsapp", "url": "https://wa.me/?text=..."}`,
 /// ready to pass as an Inertia prop.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[non_exhaustive]
 pub struct ShareLink {
     /// The network the link shares to.
     pub network: Network,

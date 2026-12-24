@@ -1,6 +1,6 @@
 [package]
 name = "laravel-share"
-version = "0.1.1"
+version = "0.2.0"
 description = "Share links for Laravel Rust: WhatsApp, Telegram, Facebook, X, LinkedIn, Reddit and email links for a page, as data for Inertia or HTML for views. Rust port of jorenvanhocht/laravel-share. Community package, not affiliated with Laravel."
 readme = "README.md"
 keywords = ["laravel", "laravel-rust", "share", "social", "whatsapp"]
