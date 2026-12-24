@@ -1,7 +1,7 @@
 //! What ties the merger to a Laravel Rust application: storage disks and HTTP responses.
 
 use laravel::http::Download;
-use laravel::storage;
+use laravel::{storage, task};
 
 use crate::merger::{MergedPdf, PdfMerger};
 use crate::pages::Pages;
@@ -21,8 +21,11 @@ impl PdfMerger {
         path: &str,
         pages: impl Into<Pages>,
     ) -> laravel::Result<Self> {
+        let name = format!("{disk}:{path}");
+        let pages = pages.into();
         let bytes = storage::disk(disk)?.get(path).await?;
-        Ok(self.add_named(format!("{disk}:{path}"), &bytes, None, &pages.into())?)
+        // Reading a large PDF takes long enough to hold up the other requests of the thread.
+        Ok(task::spawn_blocking(move || self.add_named(name, &bytes, None, &pages)).await??)
     }
 }
 
