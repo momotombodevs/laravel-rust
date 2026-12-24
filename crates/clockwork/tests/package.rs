@@ -599,6 +599,33 @@ async fn urls_in_headers_lose_their_query_string(app: Application) {
 }
 
 #[laravel::test(app = create)]
+async fn a_damaged_file_does_not_hide_the_other_requests(app: Application) {
+    let disk = local_disk();
+    let first = clockwork_id_of(&app, "/users").await;
+    app.travel(1.seconds());
+    let second = clockwork_id_of(&app, "/users").await;
+    app.travel(1.seconds());
+    let damaged = clockwork_id_of(&app, "/users").await;
+    disk.put(&format!("clockwork/{damaged}.json"), r#"{"id":"#)
+        .await
+        .unwrap();
+
+    let next = app.get(format!("/__clockwork/{first}/next")).await;
+
+    next.assert_ok();
+    let ids = next.json();
+    assert_eq!(ids.as_array().unwrap().len(), 1);
+    assert_eq!(ids[0]["id"], second.as_str());
+    app.get("/__clockwork/latest")
+        .await
+        .assert_ok()
+        .assert_json(json!({ "id": second }));
+    app.get(format!("/__clockwork/{damaged}"))
+        .await
+        .assert_not_found();
+}
+
+#[laravel::test(app = create)]
 async fn without_a_password_there_is_no_login_route(app: Application) {
     app.post("/__clockwork/auth")
         .json(json!({ "password": "anything" }))
