@@ -7,6 +7,8 @@ use crate::id::RequestId;
 
 pub(crate) const CLOCKWORK_VERSION: &str = "5.3.5";
 
+pub(crate) const REQUEST_TYPE: &str = "request";
+
 const MAX_TEXT_LENGTH: usize = 10_000;
 
 #[derive(Debug, Serialize)]
@@ -122,7 +124,7 @@ impl From<Recorded> for RequestMetadata {
 
         Self {
             version: 1,
-            kind: "request",
+            kind: REQUEST_TYPE,
             time: recorded.time,
             method: recorded.method,
             url: recorded.url,

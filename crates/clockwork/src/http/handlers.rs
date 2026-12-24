@@ -1,10 +1,13 @@
-use laravel::http::Json;
+use laravel::axum::extract::Query;
+use laravel::axum::http::Uri;
 use laravel::http::middleware::{PreventRequestForgery, Throttle};
+use laravel::http::{Json, Next, Request, Response, middleware};
 use laravel::routing::{Params, Router};
 use serde_json::Value;
 
 use crate::http::authentication::{authenticate, require_clockwork_token};
 use crate::id::RequestId;
+use crate::metadata::REQUEST_TYPE;
 use crate::storage::RequestStore;
 
 const DEFAULT_COUNT: usize = 10;
@@ -22,9 +25,37 @@ pub(crate) fn routes(route: &mut Router) {
             route.get("/latest", show_latest_request);
             route.get("/{id}", show_request);
             route.get("/{id}/extended", show_extended_request);
-            route.get("/{id}/next/{count?}", show_next_requests);
-            route.get("/{id}/previous/{count?}", show_previous_requests);
+            route
+                .get("/{id}/next/{count?}", show_next_requests)
+                .middleware(filter_by_type);
+            route
+                .get("/{id}/previous/{count?}", show_previous_requests)
+                .middleware(filter_by_type);
         });
+}
+
+/// Answers an empty list when the `type[]` parameters leave out `request`, the only type this
+/// package records. The extension polls for the other types: commands, queued jobs and tests.
+#[middleware]
+async fn filter_by_type(request: Request, next: Next) -> Response {
+    if includes_requests(request.uri()) {
+        next.run(request).await
+    } else {
+        Response::new(Json(Vec::<Value>::new()))
+    }
+}
+
+fn includes_requests(uri: &Uri) -> bool {
+    let Ok(Query(parameters)) = Query::<Vec<(String, String)>>::try_from_uri(uri) else {
+        return true;
+    };
+    let types: Vec<&str> = parameters
+        .iter()
+        .filter(|(name, _)| name == "type" || name.starts_with("type["))
+        .map(|(_, value)| value.as_str())
+        .collect();
+    // As in the PHP package, part of a type's name matches it.
+    types.is_empty() || types.iter().any(|wanted| REQUEST_TYPE.contains(wanted))
 }
 
 /// `GET /__clockwork/{id}`: one recorded request, or `404`.
