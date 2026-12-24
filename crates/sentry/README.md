@@ -221,7 +221,7 @@ Keep the DSN, the environment, the release and the sample rates in their variabl
 laravel sentry:test
 ```
 
-It sends an event, waits up to two seconds for Sentry to accept it, and prints its ID. It exits with status `1` when `SENTRY_DSN` is not set, when the sample rate or a `before_send` set with `with_options` drops the event, or when the event can't be delivered.
+It sends an event, waits up to five seconds for Sentry's answer, and prints the event's ID once Sentry has accepted it. It exits with status `1`, and says why, when `SENTRY_DSN` is not set, when the sample rate or a `before_send` set with `with_options` drops the event, when Sentry can't be reached, or when it answers with an error, such as a `403` for a wrong key.
 
 ## Middleware
 

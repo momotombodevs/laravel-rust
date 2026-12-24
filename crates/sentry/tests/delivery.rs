@@ -13,6 +13,7 @@ use std::thread;
 use std::time::Duration;
 
 use laravel::prelude::*;
+use laravel::testing::prelude::*;
 use sentry_laravel_rust::sentry::ClientOptions;
 use sentry_laravel_rust::sentry::protocol::Level;
 use sentry_laravel_rust::{Sentry, SentryServiceProvider};
@@ -156,4 +157,54 @@ async fn an_event_sentry_never_answers_does_not_hold_back_the_next_ones() {
     let body = bodies.recv_timeout(Duration::from_secs(10)).unwrap();
 
     assert!(body.contains("the next one"), "{body}");
+}
+
+#[laravel::test]
+async fn sentry_test_succeeds_once_sentry_accepts_the_event() {
+    let (dsn, bodies) = sentry_server(&[Reply::Status(200)]);
+    let app = create(&dsn, |options| options.shutdown_timeout(SHUTDOWN_TIMEOUT));
+
+    app.command("sentry:test")
+        .await
+        .assert_successful()
+        .assert_error_output_contains("Sent a test event to Sentry");
+
+    let body = bodies.recv_timeout(PATIENCE).unwrap();
+    assert!(body.contains("This is a test event"), "{body}");
+}
+
+#[laravel::test]
+async fn sentry_test_fails_with_the_status_of_a_server_that_refuses_the_event() {
+    for status in [403, 429, 500] {
+        let (dsn, _bodies) = sentry_server(match status {
+            403 => &[Reply::Status(403)],
+            429 => &[Reply::Status(429)],
+            _ => &[Reply::Status(500)],
+        });
+        let app = create(&dsn, |options| options.shutdown_timeout(SHUTDOWN_TIMEOUT));
+
+        app.command("sentry:test")
+            .await
+            .assert_exit_code(1)
+            .assert_error_output_contains(&status.to_string())
+            .assert_error_output_missing("Sent a test event");
+    }
+}
+
+#[laravel::test]
+async fn sentry_test_fails_when_nothing_listens_at_the_dsn() {
+    let port = TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let app = create(&format!("http://public@127.0.0.1:{port}/1"), |options| {
+        options.shutdown_timeout(SHUTDOWN_TIMEOUT)
+    });
+
+    app.command("sentry:test")
+        .await
+        .assert_exit_code(1)
+        .assert_error_output_contains("Check the DSN and the network")
+        .assert_error_output_missing("Sent a test event");
 }

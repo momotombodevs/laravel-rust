@@ -1,10 +1,12 @@
+use std::error::Error;
+use std::iter;
 use std::sync::Arc;
 use std::sync::mpsc::sync_channel;
 use std::thread;
 use std::time::Duration;
 
 use sentry::transports::ReqwestHttpTransportOptions;
-use sentry::{Transport, TransportFactory, TransportOptions};
+use sentry::{ClientOptions, Envelope, Transport, TransportFactory, TransportOptions};
 
 // The limits of Sentry's PHP SDK. The `sentry` crate sets none, so a server that accepts a
 // connection and never answers would hold back every later event.
@@ -43,6 +45,43 @@ fn http_client(options: &TransportOptions) -> reqwest::Result<reqwest::Client> {
         .connect_timeout(CONNECT_TIMEOUT)
         .timeout(TIMEOUT)
         .build()
+}
+
+/// Sends one envelope without the queue and waits for the server's answer, which the `sentry`
+/// crate's transport doesn't report. Returns why it failed, without the DSN.
+pub(crate) async fn post(options: &ClientOptions, envelope: &Envelope) -> Result<(), String> {
+    let options = TransportOptions::try_from_client_options(options)
+        .ok_or_else(|| "SENTRY_DSN is not set".to_owned())?;
+    let mut body = Vec::new();
+    envelope
+        .to_writer(&mut body)
+        .map_err(|error| describe(&error))?;
+
+    let response = http_client(&options)
+        .map_err(|error| describe(&error.without_url()))?
+        .post(options.dsn.envelope_api_url())
+        .header(
+            "X-Sentry-Auth",
+            options.dsn.to_auth(Some(&options.user_agent)).to_string(),
+        )
+        .body(body)
+        .send()
+        .await
+        .map_err(|error| describe(&error.without_url()))?;
+
+    let status = response.status();
+    if status.is_success() {
+        Ok(())
+    } else {
+        Err(format!("Sentry answered {status}"))
+    }
+}
+
+fn describe(error: &dyn Error) -> String {
+    iter::successors(Some(error), |&error| error.source())
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join(": ")
 }
 
 /// Runs `work` on a thread of its own and waits for it, for up to `limit`. The `sentry` crate's

@@ -4,19 +4,19 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use laravel::context::{self, Context};
-use sentry::protocol::Level;
+use sentry::protocol::{Event, Level};
 use sentry::types::Uuid;
 use sentry::{
-    Client, ClientOptions, EventSamplingStrategy, Hub, Scope, TracesSamplingStrategy,
+    Client, ClientOptions, Envelope, EventSamplingStrategy, Hub, Scope, TracesSamplingStrategy,
     TransportFactory,
 };
 
 use crate::config::Settings;
 use crate::event::{self, JOB_KEY, JobDetails, USER_EMAIL_KEY};
 use crate::provider::ConfigureOptions;
-use crate::transport::{HttpTransportFactory, within};
+use crate::transport::{self, HttpTransportFactory, within};
 
-pub(crate) const FLUSH_TIMEOUT: Duration = Duration::from_secs(2);
+const FLUSH_TIMEOUT: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Default)]
 pub(crate) struct Handle(OnceLock<Sentry>);
@@ -52,6 +52,7 @@ struct Inner {
     client: Arc<Client>,
     hub: Arc<Hub>,
     settings: Settings,
+    custom_transport: bool,
 }
 
 impl Drop for Inner {
@@ -95,6 +96,7 @@ impl Sentry {
         if let Some(configure) = configure {
             options = configure(options);
         }
+        let custom_transport = options.transport.is_some();
         options
             .transport
             .get_or_insert_with(|| Arc::new(HttpTransportFactory));
@@ -114,6 +116,7 @@ impl Sentry {
             client,
             hub,
             settings,
+            custom_transport,
         }))
     }
 
@@ -175,6 +178,41 @@ impl Sentry {
         let client = Arc::clone(&self.0.client);
 
         within(timeout, move || client.flush(Some(timeout))).unwrap_or(false)
+    }
+
+    /// The event a message makes, or `None` when the sample rate or `before_send` drops it.
+    pub(crate) fn prepare_message(&self, message: &str, level: Level) -> Option<Event<'static>> {
+        let event = Event {
+            message: Some(message.to_owned()),
+            level,
+            ..Event::default()
+        };
+        let scope = self.hub().configure_scope(|scope| scope.clone());
+
+        self.0.client.prepare_event(event, Some(&scope))
+    }
+
+    /// Sends an event ahead of the queue and waits until Sentry accepts it, or until a custom
+    /// transport delivers it. Returns why it wasn't.
+    pub(crate) async fn deliver(&self, event: Event<'static>) -> Result<(), String> {
+        let envelope = Envelope::from(event);
+        if !self.0.custom_transport {
+            return transport::post(self.0.client.options(), &envelope).await;
+        }
+
+        let sentry = self.clone();
+        let delivered = laravel::task::spawn_blocking(move || {
+            sentry.0.client.send_envelope(envelope);
+            sentry.flush(FLUSH_TIMEOUT)
+        });
+        match delivered.await {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(format!(
+                "the transport didn't deliver it within {} seconds",
+                FLUSH_TIMEOUT.as_secs()
+            )),
+            Err(error) => Err(error.to_string()),
+        }
     }
 
     pub(crate) fn application_hub(&self) -> &Arc<Hub> {

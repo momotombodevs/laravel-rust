@@ -1,7 +1,7 @@
 use laravel::console::{Console, command};
 use sentry::protocol::Level;
 
-use crate::client::{FLUSH_TIMEOUT, Sentry};
+use crate::client::Sentry;
 
 const TEST_MESSAGE: &str = "This is a test event sent from sentry-laravel-rust.";
 
@@ -13,17 +13,15 @@ pub async fn send_test_event(console: &mut Console) -> laravel::Result<u8> {
         return Ok(1);
     };
 
-    let id = sentry.capture_message(TEST_MESSAGE, Level::Info);
-    if id.is_nil() {
+    let Some(event) = sentry.prepare_message(TEST_MESSAGE, Level::Info) else {
         console.error("Sentry dropped the test event. Check that SENTRY_SAMPLE_RATE is above 0 and that no `before_send` set with `with_options` drops it.");
         return Ok(1);
-    }
+    };
+    let id = event.event_id;
 
-    let delivered = laravel::task::spawn_blocking(move || sentry.flush(FLUSH_TIMEOUT)).await?;
-    if !delivered {
+    if let Err(reason) = sentry.deliver(event).await {
         console.error(format!(
-            "The test event {id} couldn't be delivered within {} seconds. Check the DSN and the network.",
-            FLUSH_TIMEOUT.as_secs()
+            "The test event {id} couldn't be delivered: {reason}. Check the DSN and the network."
         ));
         return Ok(1);
     }
