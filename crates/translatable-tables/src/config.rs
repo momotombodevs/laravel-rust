@@ -14,6 +14,7 @@ use crate::locale::Locales;
 /// callback:
 /// `config.section_mut::<TranslatableTablesConfig>().use_fallback = true;`
 #[derive(Debug, Clone, Section)]
+#[non_exhaustive]
 pub struct TranslatableTablesConfig {
     /// The locales a model may be translated into, such as `en,es,fr`.
     #[env("TRANSLATABLE_TABLES_LOCALES", separator = ",", default = vec!["en".to_owned()])]

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0 - 2026-12-24
+
+- Breaking: requires Laravel Rust 0.5. For Laravel Rust 0.2, stay on 0.1. Migrations take `Transaction` instead of `AnyTransaction`, as Laravel's [upgrade guide](https://laravel.com/rust/docs/upgrade) explains.
+- Breaking: `TranslatableTablesConfig` is `#[non_exhaustive]`, so a new setting is no longer a breaking change. Change it with `config.section_mut`, as before; a struct literal no longer compiles.
+- Laravel Rust 0.4 and later store `Ulid` keys in lowercase. If your translations have `Ulid` keys, follow the upgrade guide to lowercase the stored ones.
+
 ## 0.1.1 - 2026-12-24
 
 - Security: `save_translations` writes to the connection the model was read from. With several databases, such as one per tenant, it wrote to the default one, and could overwrite the translation of another model with the same key.
