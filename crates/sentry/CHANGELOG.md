@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.1 - 2026-12-24
 
 - Fixed: the application no longer keeps running after it should stop when Sentry accepts a connection and never answers. It stops once `shutdown_timeout` is over, and `Sentry::flush` keeps to its timeout even when the queue is full.
 - Fixed: an event Sentry doesn't answer is given up after five seconds, two of them to connect, instead of holding back every later event.
