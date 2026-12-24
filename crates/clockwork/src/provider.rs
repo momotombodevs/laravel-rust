@@ -9,11 +9,14 @@ use crate::logging::ClockworkLogLayer;
 
 /// Registers Clockwork with a Laravel application.
 ///
-/// ```ignore
-/// Application::configure()
-///     .with_providers(|providers| {
-///         providers.add(laravel_clockwork::ClockworkServiceProvider);
-///     })
+/// ```no_run
+/// use laravel::Application;
+/// use laravel_clockwork::ClockworkServiceProvider;
+///
+/// let app = Application::configure().with_providers(|providers| {
+///     providers.add(ClockworkServiceProvider);
+/// });
+/// # let _ = app;
 /// ```
 ///
 /// While Clockwork is [disabled](ClockworkConfig::is_enabled), the provider registers only the
