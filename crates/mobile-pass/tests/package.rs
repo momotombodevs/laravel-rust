@@ -174,6 +174,10 @@ async fn google_wallet(Params(serial): Params<String>) -> laravel::Result<Redire
 }
 
 fn base() -> ApplicationBuilder {
+    base_without_database().refresh_database()
+}
+
+fn base_without_database() -> ApplicationBuilder {
     Application::configure()
         .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_providers(|providers| {
@@ -192,7 +196,6 @@ fn base() -> ApplicationBuilder {
             ("APP_NAME", "Example Tickets"),
             ("APP_URL", "https://tickets.example.com"),
         ])
-        .refresh_database()
 }
 
 fn configure() -> ApplicationBuilder {
@@ -219,6 +222,18 @@ fn configure() -> ApplicationBuilder {
 
 fn create() -> Application {
     configure().create()
+}
+
+/// `refresh_database` runs the whole test on one connection. Here the writes come from several.
+fn create_on_a_sqlite_file() -> Application {
+    let path = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("mobile-pass.sqlite");
+    let _ = std::fs::remove_file(&path);
+    base_without_database()
+        .with_env(
+            "DATABASE_URL",
+            format!("sqlite://{}?mode=rwc", path.display()),
+        )
+        .create()
 }
 
 fn create_unconfigured() -> Application {
@@ -1316,6 +1331,45 @@ async fn an_end_date_that_is_removed_is_removed_in_google(_app: Application) {
     assert_eq!(patched["dateTime"].get("end"), Some(&Value::Null));
     let created = google_class(&http, "POST");
     assert_eq!(created["dateTime"].get("end"), None);
+}
+
+#[laravel::test(app = create_on_a_sqlite_file)]
+async fn simultaneous_updates_wait_for_each_other_on_sqlite(app: Application) {
+    app.command("migrate --force").await;
+    let mut serial_numbers = Vec::new();
+    for number in 0..10 {
+        let pass = ticket("Ana López", &format!("TICKET-02{number:02}"))
+            .save()
+            .await;
+        serial_numbers.push(pass.unwrap().serial_number);
+    }
+
+    let updates: Vec<_> = serial_numbers
+        .iter()
+        .cloned()
+        .map(|serial| {
+            laravel::task::spawn(async move {
+                let mut pass = MobilePass::find_by_serial_number(&serial)
+                    .await?
+                    .or_abort(404)?;
+                pass.update_ticket(|ticket| ticket.attendee_name = "Ana María López".into())
+                    .await?;
+                MobilePass::update_event(EVENT_ID, |event| event.name = "Moved".into()).await
+            })
+        })
+        .collect();
+    for update in updates {
+        update.await.unwrap().unwrap();
+    }
+
+    for serial in serial_numbers {
+        let pass = MobilePass::find_by_serial_number(&serial)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(pass.content.attendee_name, "Ana María López");
+        assert_eq!(pass.content.event.name, "Moved");
+    }
 }
 
 fn google_class(http: &client::HttpFake, method: &str) -> Value {

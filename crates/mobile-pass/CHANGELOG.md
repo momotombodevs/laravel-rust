@@ -13,6 +13,7 @@
 - Fixed: an expired certificate, or the certificate of another pass type, is an error that says so. The pass was signed anyway, and Wallet refused it.
 - Fixed: a venue without an address is sent to Google Wallet with its name as the address, because Google requires one.
 - Fixed: `update_event` removes from Google Wallet an end date that was removed.
+- Fixed: simultaneous `update_ticket` and `update_event` calls on SQLite wait for each other. They could fail with "database is locked".
 - Changed: passes are signed outside the application's async threads.
 - Fixed: docs.rs can build the documentation.
 - Documented: Laravel's HTTP client logs push tokens when `laravel::http::client=debug` is enabled.
