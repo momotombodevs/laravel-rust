@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.1 - 2026-12-24
 
 - Fixed: `Share::current_page` leaves out the query string when it makes the URL longer than 2048 bytes. The page answered `500`.
 - Added: `twitter`, the name of X in the PHP package, is read as `x` in `SHARE_DEFAULT_NETWORKS`, in `share_links` and when parsing a `Network`.

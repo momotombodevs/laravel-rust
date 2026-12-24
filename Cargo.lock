@@ -2906,7 +2906,7 @@ dependencies = [
 
 [[package]]
 name = "laravel-share"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "laravel-rust",
  "laravel-share",
