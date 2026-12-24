@@ -25,10 +25,15 @@ cargo add laravel-share
 `Share` works on its own. To read the `SHARE_*` settings and add the `share_links` function to your views, register the service provider in `src/app.rs`:
 
 ```rust
-Application::configure()
-    .with_providers(|providers| {
-        providers.add(laravel_share::ShareServiceProvider);
+use laravel::Application;
+use laravel::foundation::ApplicationBuilder;
+use laravel_share::ShareServiceProvider;
+
+pub fn configure() -> ApplicationBuilder {
+    Application::configure().with_providers(|providers| {
+        providers.add(ShareServiceProvider);
     })
+}
 ```
 
 To use the `share_links` function in MiniJinja views, turn on the `minijinja` feature. An application that renders only Inertia pages leaves it off, so MiniJinja isn't compiled in:
@@ -62,14 +67,14 @@ type ShareLink = { network: 'whatsapp' | 'telegram' | 'facebook' | 'x' | 'linked
 
 export default function Show({ share }: { share: ShareLink[] }) {
     return share.map((link) => (
-        <a key={link.network} href={link.url} target="_blank" rel="noopener noreferrer">
+        <a key={link.network} href={link.url} target={link.network === 'email' ? undefined : '_blank'} rel="noopener noreferrer">
             {link.network}
         </a>
     ));
 }
 ```
 
-`Share::current_page` uses the request's full URL, query string included, built from the request's `Host` header. Behind a load balancer, [trust it as a proxy](https://laravel.com/rust/docs/middleware#trusting-proxies) so the URL has the scheme and host your visitors use, and only accept your own hosts, so a forged `Host` can't put another domain in the links. Don't share a page whose query string holds a token or signature: it ends up in the shared link. Use `Share::page` with a clean URL instead.
+`Share::current_page` uses the request's full URL, built from the request's `Host` header. Behind a load balancer, [trust it as a proxy](https://laravel.com/rust/docs/middleware#trusting-proxies) so the URL has the scheme and host your visitors use, and only accept your own hosts, so a forged `Host` can't put another domain in the links. The query string is included, unless it makes the URL longer than 2048 bytes. Don't share a page whose query string holds a token or signature: it ends up in the shared link. Use `Share::page` with a clean URL instead.
 
 Add networks one by one, or several at once with `.networks(..)`, for example the configured defaults:
 
@@ -117,9 +122,9 @@ An invalid URL or an unknown network name makes the render fail with an error th
 | X | `x` | `https://x.com/intent/tweet?url=<url>&text=<text>` | Post text |
 | LinkedIn | `linkedin` | `https://www.linkedin.com/sharing/share-offsite/?url=<url>` | Not used |
 | Reddit | `reddit` | `https://www.reddit.com/submit?url=<url>&title=<text>` | Post title |
-| Email | `email` | `mailto:?subject=<text>&body=<url>` | Subject |
+| Email | `email` | `mailto:?subject=<text>&body=<url>` | Subject, on one line |
 
-Every value is percent-encoded as a URL component (spaces as `%20`, so mail clients read them too). An empty text is left out of the link. Names are read ignoring case.
+Every value is percent-encoded as a URL component (spaces as `%20`, so mail clients read them too). An empty text is left out of the link. Names are read ignoring case, and `twitter`, X's name in the PHP package, is read as `x`.
 
 The formats were checked on 2026-12-07:
 
@@ -159,7 +164,7 @@ Application::configure()
 
 - **Only web pages.** `Share::page` accepts only absolute `http` and `https` URLs. A `javascript:`, `data:` or relative URL is an error (`ShareError::UnsupportedScheme` or `ShareError::InvalidUrl`), never an `href`. A URL with a user name or password is rejected too, because sharing would publish it.
 - **Encoded and escaped.** The page URL and the text are percent-encoded inside each link, and `html()` HTML-escapes every attribute and label, so text such as `<script>` never reaches the page as markup.
-- **New tabs without access back.** Links from `html()` and `share_links` carry `target="_blank" rel="noopener noreferrer"`.
+- **New tabs without access back.** Links from `html()` and `share_links` carry `target="_blank" rel="noopener noreferrer"`. The email link has neither, because it opens the mail app.
 - **Bounded input.** The page URL may have up to 2048 bytes and the text up to 1024 (`Share::MAX_URL_LENGTH`, `Share::MAX_TEXT_LENGTH`).
 - **Quiet errors.** `ShareError` messages never repeat the URL or the text, which may hold personal data or tokens. A `ShareError` converts into `laravel::Error` with `?` and responds with `500`.
 

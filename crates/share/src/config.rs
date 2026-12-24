@@ -10,7 +10,7 @@ use crate::network::Network;
 ///
 /// Read it with `laravel::config().section::<ShareConfig>()`. Applications can override it in
 /// their `with_config` callback:
-/// `config.section_mut::<ShareConfig>().default_networks = "whatsapp,email".parse()?;`
+/// `config.section_mut::<ShareConfig>().default_networks = "whatsapp,email".parse().expect("known networks");`
 #[derive(Debug, Clone, Section)]
 pub struct ShareConfig {
     /// The networks `share_links` uses in views when it is given none. An unknown name stops the

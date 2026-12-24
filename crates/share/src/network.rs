@@ -45,7 +45,7 @@ pub enum Network {
     LinkedIn,
     /// Reddit, with the text as the post's title.
     Reddit,
-    /// An email, with the text as the subject and the URL as the body.
+    /// An email, with the text as the subject, on one line, and the URL as the body.
     Email,
 }
 
@@ -90,12 +90,19 @@ impl Network {
         }
     }
 
+    /// Whether the link opens a page. `mailto:` opens the mail app, and in a new tab it leaves
+    /// that tab empty.
+    pub(crate) const fn opens_a_page(self) -> bool {
+        !matches!(self, Self::Email)
+    }
+
     pub(crate) fn share_url(self, page: &str, text: &str) -> String {
         let message = if text.is_empty() {
             page.to_owned()
         } else {
             format!("{text} {page}")
         };
+        let subject = text.split_whitespace().collect::<Vec<_>>().join(" ");
         let (base, parameters) = match self {
             Self::WhatsApp => ("https://wa.me/", vec![("text", message.as_str())]),
             Self::Telegram => (
@@ -118,7 +125,10 @@ impl Network {
                 "https://www.reddit.com/submit",
                 vec![("url", page), ("title", text)],
             ),
-            Self::Email => ("mailto:", vec![("subject", text), ("body", page)]),
+            Self::Email => (
+                "mailto:",
+                vec![("subject", subject.as_str()), ("body", page)],
+            ),
         };
 
         let mut url = base.to_owned();
@@ -143,12 +153,16 @@ impl fmt::Display for Network {
     }
 }
 
-/// Reads a network's name, ignoring case and surrounding spaces.
+/// Reads a network's name, ignoring case and surrounding spaces. `"twitter"`, X's name in the PHP
+/// package, is read as [`Network::X`].
 impl FromStr for Network {
     type Err = ShareError;
 
     fn from_str(name: &str) -> Result<Self, Self::Err> {
         let name = name.trim();
+        if name.eq_ignore_ascii_case("twitter") {
+            return Ok(Self::X);
+        }
         Self::ALL
             .into_iter()
             .find(|network| network.name().eq_ignore_ascii_case(name))

@@ -2,7 +2,7 @@
 
 use laravel::foundation::{ApplicationBuilder, StartupError};
 use laravel::testing::prelude::*;
-use laravel_share::{Network, Share, ShareConfig, ShareLink, ShareServiceProvider};
+use laravel_share::{Network, Networks, Share, ShareConfig, ShareLink, ShareServiceProvider};
 
 const PAGE: &str = "https://venis.app/e/abc123";
 
@@ -114,7 +114,7 @@ fn html_writes_one_link_per_network_that_opens_in_a_new_tab() {
     let html = Share::page(PAGE, "")
         .unwrap()
         .whatsapp()
-        .email()
+        .telegram()
         .html()
         .into_string();
 
@@ -124,6 +124,30 @@ fn html_writes_one_link_per_network_that_opens_in_a_new_tab() {
         assert!(anchor.contains(r#"target="_blank" rel="noopener noreferrer""#));
         assert!(anchor.contains(r#"class="share-link""#));
     }
+}
+
+#[test]
+fn the_email_link_opens_the_mail_app_without_a_new_tab() {
+    let html = Share::page(PAGE, "").unwrap().email().html().into_string();
+
+    assert_eq!(
+        html,
+        r#"<a href="mailto:?body=https%3A%2F%2Fvenis.app%2Fe%2Fabc123" class="share-link" data-network="email">Email</a>"#
+    );
+}
+
+#[test]
+fn an_email_subject_is_one_line() {
+    let share = Share::page(PAGE, "Fiesta\r\nBcc: a@example.com\n\ty más").unwrap();
+
+    assert_eq!(
+        share.clone().email().links()[0].url,
+        "mailto:?subject=Fiesta%20Bcc%3A%20a%40example.com%20y%20m%C3%A1s&body=https%3A%2F%2Fvenis.app%2Fe%2Fabc123"
+    );
+    assert!(
+        share.whatsapp().links()[0].url.contains("%0D%0A"),
+        "a message can have several lines"
+    );
 }
 
 #[laravel::test(app = create)]
@@ -142,6 +166,25 @@ async fn current_page_shares_the_full_url_of_the_request(app: Application) {
         url.ends_with("%2Fevents%2Fabc123%3Fref%3Dinvite%26lang%3Des"),
         "{url}"
     );
+}
+
+#[laravel::test(app = create)]
+async fn current_page_leaves_out_a_query_that_makes_the_url_too_long(app: Application) {
+    let query = "x".repeat(Share::MAX_URL_LENGTH);
+    let response = app.get(format!("/events/abc123?filter={query}")).await;
+    response.assert_ok();
+
+    let links = response.json();
+    let url = links[0]["url"].as_str().unwrap();
+    assert!(url.ends_with("%2Fevents%2Fabc123"), "{url}");
+}
+
+#[test]
+fn twitter_the_name_of_the_php_package_is_x() {
+    assert_eq!("Twitter".parse::<Network>().unwrap(), Network::X);
+
+    let networks: Networks = "twitter,x,whatsapp".parse().unwrap();
+    assert_eq!(networks.to_string(), "x,whatsapp");
 }
 
 #[laravel::test(app = create)]

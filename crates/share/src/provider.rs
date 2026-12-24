@@ -4,11 +4,14 @@ use laravel::foundation::ServiceProvider;
 
 /// Loads the `SHARE_*` settings and adds the `share_links` function to MiniJinja views.
 ///
-/// ```ignore
-/// Application::configure()
-///     .with_providers(|providers| {
-///         providers.add(laravel_share::ShareServiceProvider);
-///     })
+/// ```no_run
+/// use laravel::Application;
+/// use laravel_share::ShareServiceProvider;
+///
+/// let app = Application::configure().with_providers(|providers| {
+///     providers.add(ShareServiceProvider);
+/// });
+/// # let _ = app;
 /// ```
 ///
 /// [`Share`](crate::Share) works without it.
