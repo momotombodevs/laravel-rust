@@ -26,6 +26,7 @@ mod listeners;
 mod logging;
 mod provider;
 mod request;
+mod transport;
 
 pub use client::{Sentry, set_user, set_user_email};
 pub use config::SentryConfig;

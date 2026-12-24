@@ -6,53 +6,55 @@ const FILTERED: &str = "[Filtered]";
 const MAX_HEADER_VALUE: usize = 2048;
 const MAX_QUERY: usize = 4096;
 
-const PERSONAL_HEADER_PARTS: [&str; 12] = [
-    "auth",
-    "token",
-    "secret",
-    "password",
-    "passwd",
-    "key",
-    "session",
-    "cookie",
-    "csrf",
-    "xsrf",
-    "signature",
-    "credential",
-];
-
-const CLIENT_ADDRESS_HEADERS: [&str; 6] = [
-    "x-forwarded-for",
-    "x-real-ip",
-    "forwarded",
-    "cf-connecting-ip",
-    "true-client-ip",
-    "x-client-ip",
-];
-
-const MIN_TOKEN_SEGMENT: usize = 20;
-
-const SENSITIVE_QUERY_KEY_PARTS: [&str; 16] = [
-    "password",
-    "passwd",
-    "pwd",
-    "secret",
-    "token",
+// Long enough to be recognized anywhere in a name, as in `XSRF-TOKEN` or `PHPSESSID`.
+const SECRET_PARTS: [&str; 24] = [
+    "access_key",
+    "accesskey",
     "api_key",
     "apikey",
-    "access_key",
-    "private_key",
     "auth",
+    "bearer",
     "credential",
-    "session",
-    "sessid",
-    "signature",
     "csrf",
+    "email",
+    "identity",
+    "jwt",
+    "passwd",
+    "password",
+    "private_key",
+    "privatekey",
+    "pwd",
+    "remember",
+    "saml",
+    "secret",
+    "sessid",
+    "session",
+    "signature",
+    "token",
     "xsrf",
 ];
 
-// Matched whole: an OAuth callback's `code` grants access, while a `zip_code` doesn't.
-const SENSITIVE_QUERY_KEYS: [&str; 2] = ["code", "otp"];
+// Matched as whole words, since `keyword`, `sidebar` and `processor` aren't secrets.
+const SECRET_WORDS: [&str; 7] = ["key", "keys", "otp", "pass", "sid", "sig", "sso"];
+
+// Matched as the whole name: an OAuth callback's `code` grants access, while a `zip_code` doesn't.
+const SECRET_QUERY_KEY: &str = "code";
+
+const PERSONAL_HEADER_PARTS: [&str; 5] = ["clientip", "cookie", "forwarded-for", "key", "socketip"];
+
+// Proxies put the original URL in these, with the query string that is filtered everywhere else.
+const URL_HEADERS: [&str; 4] = [
+    "x-forwarded-uri",
+    "x-original-uri",
+    "x-original-url",
+    "x-rewrite-url",
+];
+
+// Proxies and CDNs name the header with the client's address in many ways, such as
+// `cf-connecting-ip`, `fly-client-ip` or `cloudfront-viewer-address`.
+const ADDRESS_WORDS: [&str; 5] = ["addr", "address", "ip", "ipv4", "ipv6"];
+
+const MIN_TOKEN_SEGMENT: usize = 20;
 
 pub(crate) fn request_data(request: &Request, send_default_pii: bool) -> protocol::Request {
     let query = request.uri().query().filter(|query| !query.is_empty());
@@ -140,19 +142,51 @@ fn looks_like_token(segment: &str) -> bool {
 }
 
 fn is_personal_header(name: &str) -> bool {
-    let name = name.to_ascii_lowercase();
+    let lowercase = name.to_ascii_lowercase();
 
-    CLIENT_ADDRESS_HEADERS.contains(&name.as_str())
-        || PERSONAL_HEADER_PARTS.iter().any(|part| name.contains(part))
+    lowercase == "forwarded"
+        || URL_HEADERS.contains(&lowercase.as_str())
+        || contains_any(&lowercase, &PERSONAL_HEADER_PARTS)
+        || has_word(name, &ADDRESS_WORDS)
+        || is_secret(name)
 }
 
 fn is_sensitive_query_key(key: &str) -> bool {
-    let key = key.to_ascii_lowercase().replace('-', "_");
+    key.eq_ignore_ascii_case(SECRET_QUERY_KEY) || is_secret(key)
+}
 
-    SENSITIVE_QUERY_KEYS.contains(&key.as_str())
-        || SENSITIVE_QUERY_KEY_PARTS
-            .iter()
-            .any(|part| key.contains(part))
+fn is_secret(name: &str) -> bool {
+    let lowercase = name.to_ascii_lowercase().replace('-', "_");
+
+    contains_any(&lowercase, &SECRET_PARTS) || has_word(name, &SECRET_WORDS)
+}
+
+fn contains_any(name: &str, parts: &[&str]) -> bool {
+    parts.iter().any(|part| name.contains(part))
+}
+
+fn has_word(name: &str, words: &[&str]) -> bool {
+    snake_case(name)
+        .split('_')
+        .any(|word| words.contains(&word))
+}
+
+/// `licenseKey`, `license-key` and `license[key]` all have the word `key`.
+fn snake_case(name: &str) -> String {
+    let mut snake = String::with_capacity(name.len());
+    let mut after_lowercase = false;
+    for character in name.chars() {
+        if after_lowercase && character.is_uppercase() {
+            snake.push('_');
+        }
+        after_lowercase = character.is_lowercase();
+        if character.is_alphanumeric() {
+            snake.extend(character.to_lowercase());
+        } else {
+            snake.push('_');
+        }
+    }
+    snake
 }
 
 fn scrub_query(query: &str) -> String {
@@ -210,6 +244,86 @@ mod tests {
         assert!(is_sensitive_query_key("PHPSESSID"));
         assert!(is_sensitive_query_key("client_secret"));
         assert!(!is_sensitive_query_key("sort"));
+    }
+
+    #[test]
+    fn short_secret_words_are_matched_whole() {
+        for key in [
+            "key",
+            "license_key",
+            "license-key",
+            "jwt",
+            "id_jwt",
+            "sid",
+            "sso",
+            "SAMLResponse",
+            "bearer",
+            "email",
+            "user[email]",
+            "userEmail",
+            "accessKey",
+            "accesskey",
+            "api_keys",
+            "api-key2",
+            "otp",
+            "pass",
+            "sig",
+            "remember_me",
+        ] {
+            assert!(is_sensitive_query_key(key), "{key}");
+        }
+        for key in [
+            "keyword",
+            "keywords",
+            "monkey",
+            "sidebar",
+            "inside",
+            "processor",
+            "lesson",
+            "zip_code",
+            "postcode",
+            "passenger",
+            "signal",
+            "page",
+        ] {
+            assert!(!is_sensitive_query_key(key), "{key}");
+        }
+    }
+
+    #[test]
+    fn headers_with_the_clients_address_or_email_are_personal() {
+        for name in [
+            "x-forwarded-for",
+            "X-Original-Forwarded-For",
+            "x-envoy-external-address",
+            "x-cluster-client-ip",
+            "fly-client-ip",
+            "fastly-client-ip",
+            "cf-connecting-ipv6",
+            "do-connecting-ip",
+            "x-real-ip",
+            "x-appengine-user-ip",
+            "x-azure-clientip",
+            "x-azure-socketip",
+            "cloudfront-viewer-address",
+            "remote-addr",
+            "x-original-url",
+            "x-user-email",
+            "x-jwt-assertion",
+            "x-goog-authenticated-user-email",
+        ] {
+            assert!(is_personal_header(name), "{name}");
+        }
+        for name in [
+            "x-forwarded-proto",
+            "x-forwarded-host",
+            "x-processor",
+            "x-request-id",
+            "x-sidebar",
+            "x-zip",
+        ] {
+            assert!(!is_personal_header(name), "{name}");
+        }
     }
 
     #[test]

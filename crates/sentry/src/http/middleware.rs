@@ -5,6 +5,7 @@ use sentry::protocol::{IpAddress, SpanStatus};
 use sentry::{Hub, SentryFutureExt, TransactionContext, TransactionOrSpan};
 
 use crate::client::Sentry;
+use crate::logging::request_hub;
 use crate::request::{mask_token_segments, request_data};
 
 #[derive(Clone)]
@@ -30,7 +31,7 @@ pub async fn capture_request(mut request: Request, next: Next) -> Response {
     let ip = settings.send_default_pii.then(|| request.ip());
     let request_id = request.id().map(str::to_owned);
 
-    let hub = Arc::new(Hub::new_from_top(sentry.application_hub()));
+    let hub = request_hub(sentry.application_hub());
     let transaction = settings.traces().then(|| {
         let headers = request
             .headers()
