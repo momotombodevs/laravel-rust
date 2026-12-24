@@ -20,12 +20,14 @@ Register the service provider in `src/app.rs`:
 
 ```rust
 use laravel::Application;
+use laravel::foundation::ApplicationBuilder;
 use sentry_laravel_rust::SentryServiceProvider;
 
-Application::configure()
-    .with_providers(|providers| {
+pub fn configure() -> ApplicationBuilder {
+    Application::configure().with_providers(|providers| {
         providers.add(SentryServiceProvider::new());
     })
+}
 ```
 
 Set your project's DSN in `.env`, and check that events arrive:
@@ -102,7 +104,7 @@ Whatever the setting, these are sent as your code wrote them, so keep personal d
 
 - exception messages and `.context(..)` messages;
 - the context's values (use `laravel::context::add_hidden` for anything personal: hidden values are never sent);
-- the messages of `info` and `warn` log lines, which become breadcrumbs (turn them off with `SENTRY_BREADCRUMBS_LOGS_ENABLED=false`);
+- the messages of `info` and `warn` log lines, which become breadcrumbs (turn them off with `SENTRY_BREADCRUMBS_LOGS_ENABLED=false`). An error in a scheduled task or in work started with `laravel::task::background` may carry log lines of other work that ran on the same thread, such as the framework's request lines, with their paths as they came;
 - the server's host name, as `server_name`. Replace it with [`with_options`](#sentry-options) (`options.server_name(..)`) if it identifies something you'd rather not send.
 
 To drop or edit events before they leave the application, use `before_send` in [`with_options`](#sentry-options).
@@ -228,6 +230,8 @@ laravel sentry:test
 ```
 
 It sends an event, waits up to five seconds for Sentry's answer, and prints the event's ID once Sentry has accepted it. It exits with status `1`, and says why, when `SENTRY_DSN` is not set, when the sample rate or a `before_send` set with `with_options` drops the event, when Sentry can't be reached, or when it answers with an error, such as a `403` for a wrong key.
+
+With a `transport` of your own, it checks that the transport delivered the event within two seconds, but not what Sentry answered.
 
 ## Middleware
 

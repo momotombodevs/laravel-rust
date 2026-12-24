@@ -10,7 +10,7 @@ use tracing::field::{Field, Visit};
 use tracing::span::{Attributes, Id};
 use tracing::{Metadata, Subscriber};
 use tracing_subscriber::Layer;
-use tracing_subscriber::filter::{dynamic_filter_fn, filter_fn};
+use tracing_subscriber::filter::{LevelFilter, dynamic_filter_fn, filter_fn};
 use tracing_subscriber::layer;
 use tracing_subscriber::registry::LookupSpan;
 
@@ -29,10 +29,7 @@ const JOB_SPAN_NAME: &str = "job";
 const INLINE_CONNECTION: &str = "sync";
 
 pub(crate) fn add_layers(logging: &mut LogLayers, settings: &Settings, application_hub: &Arc<Hub>) {
-    let jobs = JobHubLayer {
-        application_hub: Arc::clone(application_hub),
-    };
-    logging.layer(jobs.with_filter(filter_fn(is_job_span)));
+    logging.layer(job_layer(application_hub));
 
     if settings.breadcrumbs_logs {
         logging.layer(BreadcrumbLayer::new().with_filter(filter_fn(|metadata| {
@@ -47,6 +44,18 @@ pub(crate) fn add_layers(logging: &mut LogLayers, settings: &Settings, applicati
             })),
         );
     }
+}
+
+// Without the hint, the layer would turn on every `debug` and `trace` line in the process.
+fn job_layer<S>(application_hub: &Arc<Hub>) -> impl Layer<S> + use<S>
+where
+    S: Subscriber + for<'lookup> LookupSpan<'lookup>,
+{
+    let layer = JobHubLayer {
+        application_hub: Arc::clone(application_hub),
+    };
+
+    layer.with_filter(filter_fn(is_job_span).with_max_level_hint(LevelFilter::INFO))
 }
 
 // Errors are reported by the error handler already; as breadcrumbs too they would repeat.
@@ -150,5 +159,11 @@ mod tests {
         assert!(is_breadcrumb_level(tracing::Level::WARN));
         assert!(!is_breadcrumb_level(tracing::Level::ERROR));
         assert!(!is_breadcrumb_level(tracing::Level::DEBUG));
+    }
+    #[test]
+    fn the_job_layer_leaves_the_log_level_alone() {
+        let layer = job_layer::<tracing_subscriber::Registry>(&Hub::current());
+
+        assert_eq!(layer.max_level_hint(), Some(LevelFilter::INFO));
     }
 }

@@ -116,18 +116,25 @@ async fn an_event_has_the_breadcrumbs_of_its_own_job() {
         .create();
     let _logger = app.init_logging().unwrap();
 
-    app.get("/queue-invoices").await.assert_ok();
-    app.command("queue:work --stop-when-empty").await;
+    for work in [
+        "queue:work --stop-when-empty",
+        "queue:work --stop-when-empty --concurrency 4",
+    ] {
+        app.get("/queue-invoices").await.assert_ok();
+        app.command(work).await;
 
-    let events = transport.fetch_and_clear_events();
-    let of_jobs = events.iter().map(breadcrumbs).collect::<Vec<_>>();
-    assert_eq!(
-        of_jobs,
-        [
-            ["sending an invoice to luis", "still sending to luis"],
-            ["sending an invoice to sara", "still sending to sara"],
-        ]
-    );
+        let events = transport.fetch_and_clear_events();
+        let mut of_jobs = events.iter().map(breadcrumbs).collect::<Vec<_>>();
+        of_jobs.sort();
+        assert_eq!(
+            of_jobs,
+            [
+                ["sending an invoice to luis", "still sending to luis"],
+                ["sending an invoice to sara", "still sending to sara"],
+            ],
+            "{work}"
+        );
+    }
 
     // A job that runs inline is part of the request: its error is the request's.
     app.get("/send-now").await.assert_server_error();
