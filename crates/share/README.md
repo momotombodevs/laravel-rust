@@ -67,7 +67,7 @@ type ShareLink = { network: 'whatsapp' | 'telegram' | 'facebook' | 'x' | 'linked
 
 export default function Show({ share }: { share: ShareLink[] }) {
     return share.map((link) => (
-        <a key={link.network} href={link.url} target="_blank" rel="noopener noreferrer">
+        <a key={link.network} href={link.url} target={link.network === 'email' ? undefined : '_blank'} rel="noopener noreferrer">
             {link.network}
         </a>
     ));
@@ -122,7 +122,7 @@ An invalid URL or an unknown network name makes the render fail with an error th
 | X | `x` | `https://x.com/intent/tweet?url=<url>&text=<text>` | Post text |
 | LinkedIn | `linkedin` | `https://www.linkedin.com/sharing/share-offsite/?url=<url>` | Not used |
 | Reddit | `reddit` | `https://www.reddit.com/submit?url=<url>&title=<text>` | Post title |
-| Email | `email` | `mailto:?subject=<text>&body=<url>` | Subject |
+| Email | `email` | `mailto:?subject=<text>&body=<url>` | Subject, on one line |
 
 Every value is percent-encoded as a URL component (spaces as `%20`, so mail clients read them too). An empty text is left out of the link. Names are read ignoring case, and `twitter`, X's name in the PHP package, is read as `x`.
 
@@ -164,7 +164,7 @@ Application::configure()
 
 - **Only web pages.** `Share::page` accepts only absolute `http` and `https` URLs. A `javascript:`, `data:` or relative URL is an error (`ShareError::UnsupportedScheme` or `ShareError::InvalidUrl`), never an `href`. A URL with a user name or password is rejected too, because sharing would publish it.
 - **Encoded and escaped.** The page URL and the text are percent-encoded inside each link, and `html()` HTML-escapes every attribute and label, so text such as `<script>` never reaches the page as markup.
-- **New tabs without access back.** Links from `html()` and `share_links` carry `target="_blank" rel="noopener noreferrer"`.
+- **New tabs without access back.** Links from `html()` and `share_links` carry `target="_blank" rel="noopener noreferrer"`. The email link has neither, because it opens the mail app.
 - **Bounded input.** The page URL may have up to 2048 bytes and the text up to 1024 (`Share::MAX_URL_LENGTH`, `Share::MAX_TEXT_LENGTH`).
 - **Quiet errors.** `ShareError` messages never repeat the URL or the text, which may hold personal data or tokens. A `ShareError` converts into `laravel::Error` with `?` and responds with `500`.
 

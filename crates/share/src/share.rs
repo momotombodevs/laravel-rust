@@ -161,7 +161,8 @@ impl Share {
             .collect()
     }
 
-    /// One `<a>` per network, each on its own line, opening in a new tab:
+    /// One `<a>` per network, each on its own line. They open in a new tab, except the email one,
+    /// which opens the mail app:
     ///
     /// ```html
     /// <a href="https://wa.me/?text=..." class="share-link" data-network="whatsapp" target="_blank" rel="noopener noreferrer">WhatsApp</a>
@@ -175,8 +176,13 @@ impl Share {
             .links()
             .into_iter()
             .map(|link| {
+                let new_tab = if link.network.opens_a_page() {
+                    r#" target="_blank" rel="noopener noreferrer""#
+                } else {
+                    ""
+                };
                 format!(
-                    r#"<a href="{href}" class="{class}" data-network="{network}" target="_blank" rel="noopener noreferrer">{label}</a>"#,
+                    r#"<a href="{href}" class="{class}" data-network="{network}"{new_tab}>{label}</a>"#,
                     href = escape_html(&link.url),
                     network = link.network.name(),
                     label = escape_html(link.network.label()),
