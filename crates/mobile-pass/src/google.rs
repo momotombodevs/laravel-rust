@@ -21,6 +21,7 @@ const TOKEN_URL: &str = "https://oauth2.googleapis.com/token";
 const SCOPE: &str = "https://www.googleapis.com/auth/wallet_object.issuer";
 const SERVICE_ACCOUNT: &str = "MOBILE_PASS_GOOGLE_SERVICE_ACCOUNT";
 const MAX_SAVE_JWT_LENGTH: usize = 1800;
+const MAX_REASON_CHARACTERS: usize = 300;
 
 pub(crate) struct GoogleWallet(Result<Arc<GoogleSettings>, MobilePassError>);
 
@@ -339,8 +340,9 @@ impl GoogleSettings {
             .map_err(MobilePassError::google)?;
         if !response.successful() {
             return Err(MobilePassError::Google(format!(
-                "the service account was refused an access token ({})",
-                response.status()
+                "the service account was refused an access token ({}){}",
+                response.status(),
+                reason(&response)
             )));
         }
         let token: TokenResponse = response.json().map_err(|_| {
@@ -383,9 +385,34 @@ async fn send(
 
 fn refused(method: &str, resource: &str, response: &Response) -> MobilePassError {
     MobilePassError::Google(format!(
-        "{method} {resource} returned {}",
-        response.status()
+        "{method} {resource} returned {}{}",
+        response.status(),
+        reason(response)
     ))
+}
+
+/// What Google says went wrong, on one line, or nothing when it doesn't say.
+fn reason(response: &Response) -> String {
+    let body: Value = response.json().unwrap_or_default();
+    let Some(message) = body
+        .pointer("/error/message")
+        .or_else(|| body.get("error_description"))
+        .and_then(Value::as_str)
+    else {
+        return String::new();
+    };
+    let message: String = message
+        .chars()
+        .map(|character| {
+            if character.is_control() {
+                ' '
+            } else {
+                character
+            }
+        })
+        .take(MAX_REASON_CHARACTERS)
+        .collect();
+    format!(": {}", message.trim())
 }
 
 fn localized(language: &str, value: &str) -> Value {

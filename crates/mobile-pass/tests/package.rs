@@ -1034,3 +1034,41 @@ async fn a_saved_change_is_not_an_error_when_apple_cannot_be_told() {
     })
     .await;
 }
+
+#[laravel::test(app = create)]
+async fn google_errors_say_why(_app: Application) {
+    let pass = ticket("Ana López", "TICKET-0023").save().await.unwrap();
+    let refused = client::FakeResponse::default().status(400).json(json!({
+        "error": { "code": 400, "message": format!("Invalid venue.\n{}", "x".repeat(5000)) },
+    }));
+    let _http = google_fake()
+        .with("walletobjects.googleapis.com/*", refused)
+        .prevent_stray_requests();
+
+    let error = pass.google_wallet_url().await.unwrap_err().to_string();
+
+    assert!(
+        error.contains("returned 400 Bad Request: Invalid venue. xxx"),
+        "{error}"
+    );
+    assert!(error.len() < 500, "{error}");
+}
+
+#[laravel::test(app = create)]
+async fn a_refused_service_account_says_why(_app: Application) {
+    let pass = ticket("Ana López", "TICKET-0024").save().await.unwrap();
+    let refused = client::FakeResponse::default().status(400).json(json!({
+        "error": "invalid_grant",
+        "error_description": "Invalid JWT Signature.",
+    }));
+    let _http = client::fake()
+        .with("oauth2.googleapis.com/token", refused)
+        .prevent_stray_requests();
+
+    let error = pass.google_wallet_url().await.unwrap_err().to_string();
+
+    assert!(
+        error.contains("(400 Bad Request): Invalid JWT Signature."),
+        "{error}"
+    );
+}
