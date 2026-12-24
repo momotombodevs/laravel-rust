@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use lopdf::{Dictionary, Document, Error as LopdfError, LoadOptions, Object, ObjectId, dictionary};
@@ -169,9 +169,8 @@ impl PdfMerger {
         }
 
         let mut output = Document::with_version("1.7");
-        let mut next_id: u32 = 1;
         let mut kids: Vec<ObjectId> = Vec::new();
-        let mut used: HashSet<ObjectId> = HashSet::new();
+
         let last = self.sources.len() - 1;
 
         for (index, source) in self.sources.into_iter().enumerate() {
@@ -180,67 +179,59 @@ impl PdfMerger {
                 mut document,
                 pages,
             } = source;
-            let failed = |error: LopdfError| PdfMergeError::Unreadable {
-                document: name.clone(),
-                message: error.to_string(),
-            };
-
-            // Copy inherited attributes onto every page first: the page tree that held them
-            // is dropped, and renumbering could otherwise make a dangling reference point
-            // at an unrelated object.
-            for page_id in document.get_pages().into_values() {
-                let page = materialize_page(&document, page_id).map_err(failed)?;
-                document.objects.insert(page_id, Object::Dictionary(page));
-            }
-
-            document.renumber_objects_with(next_id);
-            next_id = document.max_id + 1;
-
             let page_ids = document.get_pages();
+
+            // The number each object of the source has in the merged document. The first copy
+            // of a page takes the page's place, so links to the page open it.
+            let mut ids: HashMap<ObjectId, ObjectId> = HashMap::new();
+            let mut copied: Vec<(ObjectId, Object)> = Vec::new();
             let mut last_media_box = None;
 
             for number in &pages {
                 let page_id = page_ids[number];
-                let mut page = document.get_dictionary(page_id).map_err(failed)?.clone();
+                let mut page = materialize_page(&document, page_id).map_err(|error| {
+                    PdfMergeError::Unreadable {
+                        document: name.clone(),
+                        message: format!("page {number}: {error}"),
+                    }
+                })?;
+                page.remove(b"Parent");
                 last_media_box = page.get(b"MediaBox").ok().cloned();
 
                 // A page taken twice gets its own copy, since a page object may sit in the
                 // page tree only once. Its content and resources stay shared.
-                let id = if used.insert(page_id) {
-                    page_id
-                } else {
-                    let id = (next_id, 0);
-                    next_id += 1;
-                    id
-                };
-
-                page.remove(b"Parent");
-                output.objects.insert(id, Object::Dictionary(page));
+                let id = output.new_object_id();
+                ids.entry(page_id).or_insert(id);
+                copied.push((id, Object::Dictionary(page)));
                 kids.push(id);
-            }
-
-            // Everything else the selected pages may point at: fonts, images, content
-            // streams. What nothing points at is pruned after the merge. The old catalog,
-            // page tree, unselected pages and outlines are left behind.
-            for (id, object) in std::mem::take(&mut document.objects) {
-                if !matches!(
-                    object.type_name().unwrap_or(b""),
-                    b"Catalog" | b"Pages" | b"Page" | b"Outlines" | b"Outline"
-                ) {
-                    output.objects.entry(id).or_insert(object);
-                }
             }
 
             if duplex && index != last && pages.len() % 2 == 1 {
-                let id = (next_id, 0);
-                next_id += 1;
-                output.objects.insert(id, blank_page(last_media_box));
+                let id = output.new_object_id();
+                copied.push((id, blank_page(last_media_box)));
                 kids.push(id);
+            }
+
+            // Copy what the pages point at: fonts, images, content streams, annotations. A
+            // reference to anything else becomes null, so it can never name an object of
+            // another document.
+            while let Some((id, mut object)) = copied.pop() {
+                replace_references(&mut object, &mut |old| {
+                    if let Some(id) = ids.get(&old) {
+                        return Some(*id);
+                    }
+                    let object = document.objects.remove(&old).filter(belongs_to_pages)?;
+                    let id = output.new_object_id();
+                    ids.insert(old, id);
+                    copied.push((id, object));
+                    Some(id)
+                });
+                output.objects.insert(id, object);
             }
         }
 
-        let pages_id = (next_id, 0);
-        let catalog_id = (next_id + 1, 0);
+        let pages_id = output.new_object_id();
+        let catalog_id = output.new_object_id();
 
         for kid in &kids {
             if let Ok(page) = output.get_dictionary_mut(*kid) {
@@ -265,10 +256,7 @@ impl PdfMerger {
             }),
         );
         output.trailer.set("Root", catalog_id);
-        output.max_id = next_id + 1;
 
-        output.prune_objects();
-        output.renumber_objects();
         if self.compress {
             output.compress();
         }
@@ -329,6 +317,43 @@ impl MergedPdf {
     }
 }
 
+/// Whether an object a page points at is part of the page. The old catalog, page tree,
+/// outlines and the pages that weren't selected are left behind.
+fn belongs_to_pages(object: &Object) -> bool {
+    !matches!(
+        object.type_name().unwrap_or(b""),
+        b"Catalog" | b"Pages" | b"Page" | b"Outlines" | b"Outline"
+    )
+}
+
+/// Replaces every reference inside `object`, with null where `replacement` has none.
+fn replace_references(
+    object: &mut Object,
+    replacement: &mut impl FnMut(ObjectId) -> Option<ObjectId>,
+) {
+    match object {
+        Object::Reference(id) => {
+            *object = replacement(*id).map_or(Object::Null, Object::Reference);
+        }
+        Object::Array(items) => {
+            for item in items {
+                replace_references(item, replacement);
+            }
+        }
+        Object::Dictionary(dictionary) => {
+            for (_, value) in dictionary {
+                replace_references(value, replacement);
+            }
+        }
+        Object::Stream(stream) => {
+            for (_, value) in &mut stream.dict {
+                replace_references(value, replacement);
+            }
+        }
+        _ => {}
+    }
+}
+
 fn blank_page(media_box: Option<Object>) -> Object {
     let media_box = media_box
         .unwrap_or_else(|| Object::Array(vec![0.into(), 0.into(), 595.into(), 842.into()]));
@@ -346,10 +371,11 @@ fn materialize_page(document: &Document, page_id: ObjectId) -> lopdf::Result<Dic
         // US Letter is what readers assume for a page without one.
         Object::Array(vec![0.into(), 0.into(), 612.into(), 792.into()])
     });
-    let crop_box = inherited(document, page_id, b"CropBox")?;
+    // A page can do without these two, so a broken page tree above it isn't an error.
+    let crop_box = inherited(document, page_id, b"CropBox").unwrap_or(None);
     let resources = inherited(document, page_id, b"Resources")?
         .unwrap_or(Object::Dictionary(Dictionary::new()));
-    let rotate = inherited(document, page_id, b"Rotate")?;
+    let rotate = inherited(document, page_id, b"Rotate").unwrap_or(None);
 
     page.set("MediaBox", media_box);
     if let Some(crop_box) = crop_box {
