@@ -1009,3 +1009,28 @@ async fn the_web_service_limits_multipart_bodies_too(app: Application) {
         .await
         .assert_status(413);
 }
+
+#[laravel::test]
+async fn a_saved_change_is_not_an_error_when_apple_cannot_be_told() {
+    let app = create_unconfigured();
+    app.scope(async || {
+        let pass = ticket("Ana López", "TICKET-0022").save().await.unwrap();
+        laravel::db::query!(
+            "INSERT INTO mobile_pass_apple_registrations (mobile_pass_id, device_library_identifier, push_token, created_at, updated_at) VALUES ({pass.id}, 'phone1', 'dddd01', '2026-01-01 00:00:00+00:00', '2026-01-01 00:00:00+00:00')"
+        )
+        .statement()
+        .await
+        .unwrap();
+
+        let report = MobilePass::update_event(EVENT_ID, |event| {
+            event.venue_name = "Teatro Nacional".to_owned();
+        })
+        .await
+        .unwrap();
+
+        assert_eq!(report.passes, 1);
+        assert_eq!(report.apple_failed, 1);
+        assert!(!report.is_complete());
+    })
+    .await;
+}

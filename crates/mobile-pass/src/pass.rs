@@ -447,7 +447,19 @@ async fn notify_apple(pass_ids: &[i64]) -> laravel::Result<AppleNotifications> {
         return Ok(outcome);
     }
 
-    let apple = laravel::resolve::<AppleWallet>().await?.settings()?;
+    let apple = match laravel::resolve::<AppleWallet>().await?.settings() {
+        Ok(apple) => apple,
+        // The change is already saved, so this isn't an error of the update.
+        Err(error) => {
+            tracing::warn!(
+                target: "laravel_mobile_pass",
+                %error,
+                "Apple devices could not be told about a pass update",
+            );
+            outcome.failed = registrations.len();
+            return Ok(outcome);
+        }
+    };
     let results: Vec<(i64, PushResult)> = stream::iter(&registrations)
         .map(|registration| {
             let apple = &apple;
