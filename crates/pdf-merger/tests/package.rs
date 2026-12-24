@@ -348,10 +348,11 @@ fn duplex_merge_starts_each_document_on_a_new_sheet() {
         .duplex_merge()
         .unwrap();
 
-    // A has 3 pages, so a blank page follows it; B has 2; C is last, so nothing follows it.
+    // A and C end on an odd page, so a blank one follows them. C is last, and PHP pads it too:
+    // whatever is printed after the merged document also starts on a new sheet.
     assert_eq!(
         page_texts(merged.as_bytes()),
-        ["A p1", "A p2", "A p3", "", "B p1", "B p2", "C p1"]
+        ["A p1", "A p2", "A p3", "", "B p1", "B p2", "C p1", ""]
     );
 }
 

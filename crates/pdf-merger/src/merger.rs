@@ -113,9 +113,9 @@ impl PdfMerger {
         self.build(false)
     }
 
-    /// Merges like [`merge`](Self::merge), and adds a blank page after any document that
-    /// ends on an odd page, so each document starts on a new sheet when printed on both
-    /// sides. The equivalent of `duplexMerge` in PHP.
+    /// Merges like [`merge`](Self::merge), and adds a blank page after any document with an
+    /// odd number of pages, the last one included, so each document starts on a new sheet
+    /// when printed on both sides. The equivalent of `duplexMerge` in PHP.
     pub fn duplex_merge(self) -> Result<MergedPdf> {
         self.build(true)
     }
@@ -171,9 +171,7 @@ impl PdfMerger {
         let mut output = Document::with_version("1.7");
         let mut kids: Vec<ObjectId> = Vec::new();
 
-        let last = self.sources.len() - 1;
-
-        for (index, source) in self.sources.into_iter().enumerate() {
+        for source in self.sources {
             let Source {
                 name,
                 mut document,
@@ -206,7 +204,7 @@ impl PdfMerger {
                 kids.push(id);
             }
 
-            if duplex && index != last && pages.len() % 2 == 1 {
+            if duplex && pages.len() % 2 == 1 {
                 let id = output.new_object_id();
                 copied.push((id, blank_page(last_media_box)));
                 kids.push(id);
