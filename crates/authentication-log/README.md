@@ -56,7 +56,7 @@ The package needs the `database` feature of `laravel-rust` and enables it; your 
 
 ## Recording sign-ins and sign-outs
 
-Laravel Rust 0.2 has no authentication events, so the package can't listen for sign-ins the way the PHP package does. Call it from your handlers instead, after the outcome is known:
+The package doesn't listen for Laravel's [authentication events](https://laravel.com/rust/docs/authentication#events) yet, the way the PHP package does. Call it from your handlers instead, after the outcome is known:
 
 | Call | When | Records |
 | --- | --- | --- |
@@ -89,7 +89,7 @@ pub async fn logout(
 
 A visitor whose "remember me" cookie signs them in again doesn't go through your login handler, so that sign-in is not recorded.
 
-User IDs are `i64`, the type of an `id()` column and of a model's ID. Applications whose users have UUID keys can't use 0.1.
+User IDs are `i64`, the type of an `id()` column and of a model's ID. Applications whose users have UUID keys can't use the package.
 
 What is stored:
 
@@ -216,12 +216,12 @@ What differs:
 
 ## Limitations
 
-Not in 0.1:
+Not in 0.2:
 
 - The PHP package's suspicious activity detection, webhooks, trusted devices, session limits and CSV or JSON export.
-- Sign-ins made by a "remember me" cookie, which the application doesn't see.
+- Sign-ins made by a "remember me" cookie, which no handler of yours sees.
 - Location by IP address (the PHP package uses `torann/geoip`).
-- Listening for authentication events, which Laravel Rust 0.2 doesn't have. When a release adds them, the package can listen for them and the calls above become optional.
+- Listening for Laravel's authentication events, which would make the calls above optional.
 - Changing the email text or adding channels other than mail. The emails are in English.
 - Letting users clear entries from their history (the PHP package's `cleared_by_user`). A later release can add it with a new migration.
 - User IDs other than `i64`.
@@ -230,6 +230,7 @@ Not in 0.1:
 
 | `laravel-authentication-log` | Laravel Rust | Rust |
 | --- | --- | --- |
+| 0.2 | 0.5 | 1.99 or later |
 | 0.1 | 0.2 | 1.99 or later |
 
 ## Testing

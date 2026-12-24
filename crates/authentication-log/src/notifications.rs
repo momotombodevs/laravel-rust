@@ -95,6 +95,7 @@ impl fmt::Debug for AuthenticationLogRecipients {
 /// Sent when a user signs in from an IP address and browser they have not signed in from
 /// before. Their first sign-in never sends it.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct NewDevice {
     /// The IP address of the sign-in.
     pub ip_address: IpAddr,
@@ -121,6 +122,7 @@ impl NewDevice {
 
 /// Sent when a sign-in to a user's account fails, if `AUTHENTICATION_LOG_NOTIFY_FAILED` is on.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct FailedLogin {
     /// The IP address of the attempt.
     pub ip_address: IpAddr,

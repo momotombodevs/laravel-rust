@@ -12,8 +12,8 @@ use crate::notifications::{AuthenticationLogRecipients, FailedLogin, NewDevice, 
 
 /// Records sign-ins and sign-outs, and reads a user's history.
 ///
-/// Laravel Rust 0.2 has no authentication events, so call it from your login and logout
-/// handlers:
+/// The package doesn't listen for Laravel's authentication events, so call it from your login and
+/// logout handlers:
 ///
 /// ```no_run
 /// use laravel::auth::Auth;

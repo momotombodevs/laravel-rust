@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0 - 2026-12-24
+
+- Breaking: requires Laravel Rust 0.5. For Laravel Rust 0.2, stay on 0.1.
+- Breaking: `AuthenticationLogConfig` is `#[non_exhaustive]`, so a new setting is no longer a breaking change. Change it with `config.section_mut`, as before; a struct literal no longer compiles.
+- Breaking: `AuthenticationLogEntry`, `NewDevice` and `FailedLogin` are `#[non_exhaustive]`. Read their fields as before; a struct literal no longer compiles.
+
 ## 0.1.1 - 2026-12-24
 
 - Security: `authentication-log:purge` keeps each user's last successful sign-in, however old it is. It deleted it, and the next sign-in from a new device sent no `NewDevice` email. `AuthenticationLog::forget_user` still deletes everything.
