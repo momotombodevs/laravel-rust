@@ -21,6 +21,7 @@ const TOKEN_URL: &str = "https://oauth2.googleapis.com/token";
 const SCOPE: &str = "https://www.googleapis.com/auth/wallet_object.issuer";
 const SERVICE_ACCOUNT: &str = "MOBILE_PASS_GOOGLE_SERVICE_ACCOUNT";
 const MAX_SAVE_JWT_LENGTH: usize = 1800;
+const MAX_REASON_CHARACTERS: usize = 300;
 
 pub(crate) struct GoogleWallet(Result<Arc<GoogleSettings>, MobilePassError>);
 
@@ -166,21 +167,22 @@ impl GoogleSettings {
         let event = &ticket.event;
         let language = &ticket.labels.language;
         let mut date_time = json!({ "start": w3c(&event.start_date) });
-        let mut venue = json!({ "name": localized(language, &event.venue_name) });
+        // Google requires an address, so a venue without one sends its name.
+        let address = event.venue_address.as_ref().unwrap_or(&event.venue_name);
         let mut class = json!({
             "id": self.class_id(event_id),
             "issuerName": self.issuer_name,
             "reviewStatus": "UNDER_REVIEW",
             "eventName": localized(language, &event.name),
+            "venue": {
+                "name": localized(language, &event.venue_name),
+                "address": localized(language, address),
+            },
         });
         if let (Some(end), Value::Object(date_time)) = (&event.end_date, &mut date_time) {
             date_time.insert("end".to_owned(), Value::String(w3c(end)));
         }
-        if let (Some(address), Value::Object(venue)) = (&event.venue_address, &mut venue) {
-            venue.insert("address".to_owned(), localized(language, address));
-        }
         if let Value::Object(class) = &mut class {
-            class.insert("venue".to_owned(), venue);
             class.insert("dateTime".to_owned(), date_time);
             if let Some(background) = ticket.colors.background {
                 class.insert(
@@ -246,14 +248,27 @@ impl GoogleSettings {
         Ok(format!("{SAVE_URL}{token}"))
     }
 
-    pub(crate) async fn save_class(
+    /// Changes the event, which every ticket shares. `end_date_removed` says that this change
+    /// removed the end date, so that Google Wallet removes it too.
+    pub(crate) async fn update_event(
         &self,
         event_id: &str,
         ticket: &EventTicket,
+        end_date_removed: bool,
     ) -> Result<(), MobilePassError> {
         let class = self.event_ticket_class(event_id, ticket);
-        self.upsert("eventTicketClass", &self.class_id(event_id), &class)
-            .await
+        let mut changes = class.clone();
+        // A patch leaves alone the fields it doesn't name, and removes the ones it sets to null.
+        if end_date_removed && let Some(Value::Object(date_time)) = changes.get_mut("dateTime") {
+            date_time.insert("end".to_owned(), Value::Null);
+        }
+        self.upsert(
+            "eventTicketClass",
+            &self.class_id(event_id),
+            &class,
+            &changes,
+        )
+        .await
     }
 
     pub(crate) async fn save_ticket(
@@ -262,40 +277,75 @@ impl GoogleSettings {
         serial_number: &str,
         ticket: &EventTicket,
     ) -> Result<(), MobilePassError> {
-        self.save_class(event_id, ticket).await?;
+        let class = self.event_ticket_class(event_id, ticket);
+        self.upsert("eventTicketClass", &self.class_id(event_id), &class, &class)
+            .await?;
         let object = self.event_ticket_object(event_id, serial_number, ticket);
-        self.upsert("eventTicketObject", &self.object_id(serial_number), &object)
-            .await
+        self.upsert(
+            "eventTicketObject",
+            &self.object_id(serial_number),
+            &object,
+            &object,
+        )
+        .await
     }
 
-    async fn upsert(&self, resource: &str, id: &str, body: &Value) -> Result<(), MobilePassError> {
-        let token = self.access_token().await?;
-        let resource_url = format!("{API_URL}/{resource}/{id}");
-        let patched = send(self.http.patch(&resource_url), &token, body).await?;
-        if patched.successful() {
+    /// Changes the guest's ticket and leaves the event, which every ticket shares, as it is. The
+    /// event is only sent for a ticket that Google Wallet doesn't have yet.
+    pub(crate) async fn update_ticket(
+        &self,
+        event_id: &str,
+        serial_number: &str,
+        ticket: &EventTicket,
+    ) -> Result<(), MobilePassError> {
+        let object = self.event_ticket_object(event_id, serial_number, ticket);
+        let object_id = self.object_id(serial_number);
+        if self.patch("eventTicketObject", &object_id, &object).await? {
             return Ok(());
         }
-        if patched.status() != 404 {
-            return Err(refused("PATCH", resource, &patched));
+        self.save_ticket(event_id, serial_number, ticket).await
+    }
+
+    /// Whether Google Wallet had the resource to change.
+    async fn patch(&self, resource: &str, id: &str, body: &Value) -> Result<bool, MobilePassError> {
+        let token = self.access_token().await?;
+        let request = self.http.patch(format!("{API_URL}/{resource}/{id}"));
+        let patched = send(request, &token, body).await?;
+        if patched.successful() {
+            Ok(true)
+        } else if patched.status() == 404 {
+            Ok(false)
+        } else {
+            Err(refused("PATCH", resource, &patched))
+        }
+    }
+
+    /// Changes the resource, or creates it when Google Wallet doesn't have it.
+    async fn upsert(
+        &self,
+        resource: &str,
+        id: &str,
+        new: &Value,
+        changes: &Value,
+    ) -> Result<(), MobilePassError> {
+        if self.patch(resource, id, changes).await? {
+            return Ok(());
         }
 
-        let inserted = send(
-            self.http.post(format!("{API_URL}/{resource}")),
-            &token,
-            body,
-        )
-        .await?;
+        let token = self.access_token().await?;
+        let inserted = send(self.http.post(format!("{API_URL}/{resource}")), &token, new).await?;
         if inserted.successful() {
             return Ok(());
         }
         if inserted.status() != 409 {
             return Err(refused("POST", resource, &inserted));
         }
-        let patched = send(self.http.patch(&resource_url), &token, body).await?;
-        if patched.successful() {
+        if self.patch(resource, id, changes).await? {
             Ok(())
         } else {
-            Err(refused("PATCH", resource, &patched))
+            Err(MobilePassError::Google(format!(
+                "{resource} was neither created nor found"
+            )))
         }
     }
 
@@ -339,8 +389,9 @@ impl GoogleSettings {
             .map_err(MobilePassError::google)?;
         if !response.successful() {
             return Err(MobilePassError::Google(format!(
-                "the service account was refused an access token ({})",
-                response.status()
+                "the service account was refused an access token ({}){}",
+                response.status(),
+                reason(&response)
             )));
         }
         let token: TokenResponse = response.json().map_err(|_| {
@@ -383,9 +434,34 @@ async fn send(
 
 fn refused(method: &str, resource: &str, response: &Response) -> MobilePassError {
     MobilePassError::Google(format!(
-        "{method} {resource} returned {}",
-        response.status()
+        "{method} {resource} returned {}{}",
+        response.status(),
+        reason(response)
     ))
+}
+
+/// What Google says went wrong, on one line, or nothing when it doesn't say.
+fn reason(response: &Response) -> String {
+    let body: Value = response.json().unwrap_or_default();
+    let Some(message) = body
+        .pointer("/error/message")
+        .or_else(|| body.get("error_description"))
+        .and_then(Value::as_str)
+    else {
+        return String::new();
+    };
+    let message: String = message
+        .chars()
+        .map(|character| {
+            if character.is_control() {
+                ' '
+            } else {
+                character
+            }
+        })
+        .take(MAX_REASON_CHARACTERS)
+        .collect();
+    format!(": {}", message.trim())
 }
 
 fn localized(language: &str, value: &str) -> Value {

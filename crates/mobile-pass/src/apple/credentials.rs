@@ -1,5 +1,7 @@
+use const_oid::db::rfc4519;
 use der::pem::LineEnding;
 use der::{Decode, DecodePem};
+use laravel::time::Timestamp;
 use p12_keystore::{KeyStore, Pkcs12ImportPolicy};
 use rsa::pkcs1v15::SigningKey;
 use rsa::pkcs8::DecodePrivateKey;
@@ -59,6 +61,38 @@ impl AppleCredentials {
             signing_key: SigningKey::new(private_key),
             apns_identity_pem,
         })
+    }
+}
+
+impl AppleCredentials {
+    /// The Pass Type ID the certificate was issued for. Apple writes it as the subject's `UID`,
+    /// which a certificate made for tests may not have.
+    pub(crate) fn pass_type_id(&self) -> Option<String> {
+        self.certificate
+            .tbs_certificate()
+            .subject()
+            .iter()
+            .find(|attribute| attribute.oid == rfc4519::UID)
+            .map(|attribute| String::from_utf8_lossy(attribute.value.value()).into_owned())
+    }
+
+    /// Fails when a certificate has expired, because Wallet doesn't add a pass signed with it.
+    pub(crate) fn check_expiry(&self, now: Timestamp) -> Result<(), MobilePassError> {
+        for (name, certificate) in [
+            (CERTIFICATE, &self.certificate),
+            (WWDR_CERTIFICATE, &self.wwdr),
+        ] {
+            let not_after = certificate.tbs_certificate().validity().not_after;
+            let expired = u64::try_from(now.as_second())
+                .is_ok_and(|now| now > not_after.to_unix_duration().as_secs());
+            if expired {
+                return Err(MobilePassError::invalid_credential(
+                    name,
+                    format!("the certificate expired on {not_after}"),
+                ));
+            }
+        }
+        Ok(())
     }
 }
 

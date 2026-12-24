@@ -115,6 +115,17 @@ impl AppleSettings {
             &config.apple_certificate_password,
             &read_credential("MOBILE_PASS_APPLE_WWDR_CERTIFICATE", wwdr)?,
         )?;
+        if let Some(certified) = credentials
+            .pass_type_id()
+            .filter(|certified| certified != pass_type_id)
+        {
+            return Err(MobilePassError::invalid_credential(
+                "MOBILE_PASS_APPLE_CERTIFICATE",
+                format!(
+                    "it is for {certified}, and MOBILE_PASS_APPLE_PASS_TYPE_ID is {pass_type_id}"
+                ),
+            ));
+        }
         let identity =
             reqwest::Identity::from_pem(&credentials.apns_identity_pem).map_err(|_| {
                 MobilePassError::invalid_credential(
@@ -157,6 +168,7 @@ impl AppleSettings {
         &self,
         pass_json: &serde_json::Value,
     ) -> Result<Vec<u8>, MobilePassError> {
+        self.credentials.check_expiry(laravel::now().timestamp())?;
         let mut files = self.images.clone();
         files.insert(
             PASS_JSON.to_owned(),
