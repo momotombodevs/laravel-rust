@@ -187,6 +187,7 @@ impl EventTicketPassBuilder {
             labels: self.labels,
         };
         ticket.validate()?;
+        ticket.labels.validate_change_messages()?;
         Ok((self.event_id.parse()?, ticket))
     }
 
@@ -333,6 +334,9 @@ impl MobilePass {
                 .into());
             }
             content.validate()?;
+            if content.labels != pass.content.labels {
+                content.labels.validate_change_messages()?;
+            }
             update!(pass { content: content }).await?;
             Ok(pass)
         })

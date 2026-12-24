@@ -84,9 +84,11 @@ pub struct Labels {
     pub venue: String,
     /// The label of the guest's name.
     pub attendee: String,
-    /// The notification shown when the start date changes; `%@` is the new date.
+    /// The notification shown when the start date changes. It must contain `%@`, which Wallet
+    /// replaces with the new date.
     pub date_changed: String,
-    /// The notification shown when the venue changes; `%@` is the new venue.
+    /// The notification shown when the venue changes. It must contain `%@`, which Wallet replaces
+    /// with the new venue.
     pub venue_changed: String,
 }
 
@@ -117,6 +119,24 @@ impl Labels {
             date_changed: "El evento ahora empieza %@.".to_owned(),
             venue_changed: "El evento cambió a %@.".to_owned(),
         }
+    }
+
+    /// Checks that the change messages have the `%@` Apple requires. It is apart from
+    /// `EventTicket::validate` because tickets stored by version 0.1 may lack it, and they must
+    /// still accept other changes.
+    pub(crate) fn validate_change_messages(&self) -> Result<(), MobilePassError> {
+        for (field, message) in [
+            ("date change message", &self.date_changed),
+            ("venue change message", &self.venue_changed),
+        ] {
+            if !message.contains("%@") {
+                return Err(MobilePassError::invalid_ticket(
+                    field,
+                    "it needs `%@` where the new value goes",
+                ));
+            }
+        }
+        Ok(())
     }
 }
 
