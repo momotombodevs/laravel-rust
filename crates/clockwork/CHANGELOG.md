@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.1 - 2026-12-24
 
 - Security: `APP_DEBUG=true` alone turns Clockwork on only when `APP_ENV` is `local`, `testing`, `development` or `dev`. It did so in every environment not named exactly `production`. Set `CLOCKWORK_ENABLE=true` to use it in others, such as `staging`.
 - Security: `prod` and `live`, and any letter case of them and of `production`, count as production, where Clockwork needs `CLOCKWORK_ALLOW_PRODUCTION=true`.
