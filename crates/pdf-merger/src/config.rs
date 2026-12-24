@@ -7,6 +7,7 @@ use laravel::config::Section;
 /// field in their `with_config` callback:
 /// `config.section_mut::<PdfMergerConfig>().compress = false;`
 #[derive(Debug, Clone, Section)]
+#[non_exhaustive]
 pub struct PdfMergerConfig {
     /// Whether merged documents are compressed.
     #[env("PDF_MERGER_COMPRESS", default = true)]

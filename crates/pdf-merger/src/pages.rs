@@ -19,6 +19,7 @@ const MAX_PAGES: usize = 8_388_607;
 /// # let _ = (all, some, span, text);
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub enum Pages {
     /// Every page, in the document's own order. The equivalent of `'all'` in
     /// `webklex/laravel-pdfmerger`.
