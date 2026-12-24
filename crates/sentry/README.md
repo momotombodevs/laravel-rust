@@ -104,7 +104,7 @@ Whatever the setting, these are sent as your code wrote them, so keep personal d
 
 - exception messages and `.context(..)` messages;
 - the context's values (use `laravel::context::add_hidden` for anything personal: hidden values are never sent);
-- the messages of `info` and `warn` log lines, which become breadcrumbs (turn them off with `SENTRY_BREADCRUMBS_LOGS_ENABLED=false`). An error in a scheduled task or in work started with `laravel::task::background` may carry log lines of other work that ran on the same thread, such as the framework's request lines, with their paths as they came;
+- the messages of `info` and `warn` log lines, which become breadcrumbs (turn them off with `SENTRY_BREADCRUMBS_LOGS_ENABLED=false`). The framework's own line about a request, written in the `local` environment, has its path as it came. An error in work started with `tokio::spawn` may also carry log lines of other such work that ran on the same thread;
 - the server's host name, as `server_name`. Replace it with [`with_options`](#sentry-options) (`options.server_name(..)`) if it identifies something you'd rather not send.
 
 To drop or edit events before they leave the application, use `before_send` in [`with_options`](#sentry-options).
@@ -281,13 +281,13 @@ For what `sentry/sentry-laravel` does and this package doesn't, see [Limitations
 
 Version 0.1 doesn't include:
 
-- transactions for queued jobs, commands and scheduled tasks (their errors are reported, they aren't traced), and spans for database queries, which the framework logs at the `debug` level;
+- transactions for queued jobs, commands, scheduled tasks and background work (their errors are reported, they aren't traced), and spans for database queries, which the framework logs at the `debug` level;
 - `sentry-trace` and `baggage` headers on outgoing requests;
 - Sentry's [structured logs](https://docs.sentry.io/platforms/rust/logs/), metrics, profiling, cron monitors and release health sessions;
 - stack traces with more than one frame (see [What is reported](#what-is-reported));
 - request bodies and uploaded files, which are never sent.
 
-Each request, and each job a worker runs, has breadcrumbs of its own. A job on the `sync` connection shares those of the request or command that dispatched it. In other commands, scheduled tasks and background work, breadcrumbs are kept per thread, as the `sentry` crate does, so an event may also show log lines of other work that ran on the same thread.
+Each request, job a worker runs, scheduled task, [tick](https://laravel.com/rust/docs/tasks#ticks) and work started with `laravel::task::background` has breadcrumbs of its own. A job on the `sync` connection shares those of the request or command that dispatched it. In other commands, and in work started with `tokio::spawn`, breadcrumbs are kept per thread, as the `sentry` crate does, so an event may also show log lines of other work that ran on the same thread.
 
 ## Compatibility
 
