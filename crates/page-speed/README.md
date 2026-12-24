@@ -75,7 +75,7 @@ If the application also renders its pages on the server (SSR), leave `collapse_w
 | `remove_comments` (yes) | Removes HTML comments, keeping IE conditional comments and the markers frameworks hydrate from. | `RemoveComments` |
 | `elide_attributes` (yes) | Removes default values (`method="get"`, `type="text/javascript"`, `type="text/css"`) and writes boolean attributes as `disabled` instead of `disabled="disabled"`. | `ElideAttributes` |
 | `remove_quotes` (yes) | Removes quotes from attribute values that don't need them: `class="card"` becomes `class=card`. | `RemoveQuotes` |
-| `insert_dns_prefetch` (yes) | Adds `<link rel=dns-prefetch>` at the top of `<head>` for up to 10 other hosts the page links to or loads from. | `InsertDNSPrefetch` |
+| `insert_dns_prefetch` (yes) | Adds `<link rel=dns-prefetch>` at the top of `<head>`, after the charset, for up to 10 other hosts the page links to or loads from. | `InsertDNSPrefetch` |
 | `trim_urls` | On HTTPS pages, writes `https://cdn.example.com/a.js` as `//cdn.example.com/a.js` in links and sources. | `TrimUrls` |
 | `defer_javascript` | Adds `defer` to external scripts (`<script src>`). | `DeferJavascript` |
 
@@ -121,7 +121,7 @@ Only responses that are all of these:
 - not a download (no `content-disposition`, or `inline`), not compressed (no `content-encoding`), not marked `Cache-Control: no-transform`, and not an Inertia response (no `x-inertia` header);
 - complete, with a known length up to `PAGE_SPEED_MAX_BYTES`.
 
-Everything else, such as JSON, files, redirects, error pages, streamed responses and server-sent events, is sent byte for byte as it came, without being read into memory. After a change, `content-length` is set to the new length.
+Everything else, such as JSON, files, redirects, error pages, streamed responses and server-sent events, is sent byte for byte as it came, without being read into memory. After a change, `content-length` is set to the new length, and an `etag` becomes weak (`W/"..."`), which still answers `304` to a browser that has the page.
 
 Inside a page, these are never changed: the contents of `<pre>`, `<textarea>`, `<script>`, `<style>`, `<title>`, `<noscript>`, `<iframe>`, `<svg>` and `<math>`; IE conditional comments and the markup between `<!--[if !IE]><!-->` and `<!--<![endif]-->`; and the comment markers that React (`<!--$-->`, `<!-- -->`), Vue (`<!--[-->`, `<!---->`, `<!--teleport start-->`), Knockout (`<!-- ko -->`) and Livewire read when they take over server-rendered markup. In practice, only comments with words in them are removed.
 

@@ -12,6 +12,8 @@
 - Fixed: `collapse_whitespace` no longer drops the space between inline elements in pages that leave out `</head>`.
 - Fixed: `trim_urls` does nothing on a page with a `<base>` that isn't HTTPS, where `//host` meant `http://host`.
 - Fixed: responses with `Content-Disposition: attachment` are sent as they are.
+- Fixed: `insert_dns_prefetch` adds its links after the `<meta>` with the page's charset. Before it, they could push the charset out of the first 1024 bytes, where browsers look for it.
+- Fixed: the `ETag` of a changed page becomes weak, because the bytes are no longer the ones it named.
 - Documented: with Inertia, the middleware go before the Inertia middleware. After it, as the README showed, they didn't change any page.
 - Added the copyright notice of `renatomarinho/laravel-page-speed` to the license.
 

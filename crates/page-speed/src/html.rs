@@ -96,6 +96,7 @@ pub(crate) fn optimize(
         html,
         optimizations,
         trims_urls: optimizations.trim_urls && page.secure && !has_insecure_base(&markup),
+        prefetch_after: prefetch_position(&markup),
         prefetch,
         out: Vec::with_capacity(html.len()),
         text: Vec::new(),
@@ -159,6 +160,8 @@ struct Rewriter<'a> {
     optimizations: Optimizations,
     trims_urls: bool,
     prefetch: Vec<String>,
+    /// Where the tag that the prefetch links follow starts.
+    prefetch_after: Option<usize>,
     out: Vec<u8>,
     text: Vec<u8>,
     text_ends_mid_markup: bool,
@@ -197,6 +200,9 @@ impl<'a> Rewriter<'a> {
         match &item.kind {
             Kind::StartTag(tag) => {
                 self.write_start_tag(tag, raw)?;
+                if self.prefetch_after == Some(item.span.start) {
+                    self.write_prefetch_links();
+                }
                 self.enter(tag);
             }
             Kind::EndTag { name } => {
@@ -227,17 +233,18 @@ impl<'a> Rewriter<'a> {
         self.out
     }
 
+    fn write_prefetch_links(&mut self) {
+        for host in std::mem::take(&mut self.prefetch) {
+            self.out
+                .extend_from_slice(b"<link rel=dns-prefetch href=//");
+            self.out.extend_from_slice(host.as_bytes());
+            self.out.push(b'>');
+        }
+    }
+
     fn enter(&mut self, tag: &StartTag) {
         match tag.name.as_slice() {
-            b"head" => {
-                self.in_head = true;
-                for host in std::mem::take(&mut self.prefetch) {
-                    self.out
-                        .extend_from_slice(b"<link rel=dns-prefetch href=//");
-                    self.out.extend_from_slice(host.as_bytes());
-                    self.out.push(b'>');
-                }
-            }
+            b"head" => self.in_head = true,
             // The end tag of `head` is optional: whatever can't be in it closes it.
             name if !belongs_in_head(name) => self.in_head = false,
             _ => {}
@@ -457,6 +464,37 @@ fn has_insecure_base(markup: &[Markup]) -> bool {
     })
 }
 
+/// Where the tag that the prefetch links follow starts: the `<meta>` with the page's charset, which
+/// browsers look for only in the first 1024 bytes, or else `<head>`.
+fn prefetch_position(markup: &[Markup]) -> Option<usize> {
+    let mut items = markup.iter();
+    let head = items
+        .find(|item| matches!(&item.kind, Kind::StartTag(tag) if tag.name == b"head"))?
+        .span
+        .start;
+
+    while let Some(item) = items.next() {
+        match &item.kind {
+            Kind::StartTag(tag) if declares_charset(tag) => return Some(item.span.start),
+            Kind::StartTag(tag) if !belongs_in_head(&tag.name) => break,
+            Kind::StartTag(tag) if keeps_contents(&tag.name) => {
+                items.find(|item| matches!(&item.kind, Kind::EndTag { name } if *name == tag.name));
+            }
+            Kind::EndTag { name } if name == b"head" => break,
+            _ => {}
+        }
+    }
+    Some(head)
+}
+
+fn declares_charset(tag: &StartTag) -> bool {
+    let is_content_type = || {
+        tag.decoded_value(b"http-equiv")
+            .is_some_and(|name| name.trim_ascii().eq_ignore_ascii_case(b"content-type"))
+    };
+    tag.name == b"meta" && (tag.attribute(b"charset").is_some() || is_content_type())
+}
+
 fn hosts_to_prefetch(markup: &[Markup], own_host: &str) -> Vec<String> {
     let tags = || {
         markup.iter().filter_map(|item| match &item.kind {
@@ -537,6 +575,28 @@ mod tests {
 
     fn run_on(page: Page<'_>, optimizations: Optimizations, html: &str) -> String {
         String::from_utf8(optimize(html.as_bytes(), optimizations, page).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn prefetch_links_go_after_the_charset() {
+        let link = "<link rel=dns-prefetch href=//cdn.example.org>";
+        let body = "<body><img src=https://cdn.example.org/a.png></body></html>";
+        for head in [
+            "<html><head><meta charset=utf-8>|<title>T</title></head>",
+            "<html><head>\n<title><b></title><META CharSet=utf-8>|</head>",
+            "<html><head><meta http-equiv=Content-Type content='text/html; charset=utf-8'>|</head>",
+            "<html><head><meta charset=utf-8>|",
+            "<html><head>|<meta name=viewport content=width=device-width></head>",
+            "<html><head>|<title>T</title></head><meta charset=utf-8>",
+        ] {
+            assert_eq!(
+                run(
+                    Optimizations::INSERT_DNS_PREFETCH,
+                    &format!("{}{body}", head.replace('|', ""))
+                ),
+                format!("{}{body}", head.replace('|', link)),
+            );
+        }
     }
 
     #[test]
