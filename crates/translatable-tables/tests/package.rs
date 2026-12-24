@@ -20,6 +20,9 @@ use laravel_translatable_tables::{
     TranslatableTablesServiceProvider, TranslationQueries, Translations,
 };
 
+use laravel::config::database::ConnectionConfig;
+use laravel::str::Uuid;
+
 laravel::db::migrations!(fn migrations = "tests/migrations");
 
 #[model]
@@ -236,6 +239,83 @@ async fn a_failed_row_rolls_back_the_rows_before_it() {
         "a row without its required title should fail"
     );
     assert_eq!(translation_count().await, 0);
+}
+
+#[laravel::test(app = create)]
+async fn saving_writes_to_the_connection_the_model_was_read_from() {
+    let file = std::env::temp_dir().join(format!("translatable-{}.sqlite", std::process::id()));
+    let _ = std::fs::remove_file(&file);
+    let url = format!("sqlite://{}?mode=rwc", file.display());
+    db::manager().add_connection("tenant", ConnectionConfig::new(url));
+    let tenant = db::connection("tenant").unwrap();
+    for sql in [
+        "create table posts (id integer primary key, slug text not null)",
+        "create table post_translations (id integer primary key, post_id integer not null, \
+         locale text not null, title text not null, body text, secret text, created_at text, \
+         updated_at text, unique (post_id, locale))",
+        "insert into posts values (1, 'theirs')",
+    ] {
+        tenant.query(sql).statement().await.unwrap();
+    }
+    let titles = async || {
+        let query = PostTranslation::query().connection("tenant");
+        let rows = query.order_by("locale").get().await.unwrap();
+        rows.into_iter().map(|row| row.title).collect::<Vec<_>>()
+    };
+
+    // A post with the same key in the default database.
+    let ours = post("ours", &[("es", "Nuestro")]).await;
+    let theirs = Post::query().connection("tenant").first().await;
+    let theirs = theirs.unwrap().unwrap();
+    assert_eq!((ours.id, theirs.slug.as_str()), (theirs.id, "theirs"));
+
+    theirs
+        .save_translations(Translations::new().set(&locale("es"), "title", "Suyo"))
+        .await
+        .unwrap();
+    // The second row misses its title, so neither is saved.
+    let half = Translations::new()
+        .set(&locale("en"), "title", "Theirs")
+        .set(&locale("fr"), "body", "Corps");
+    assert!(theirs.save_translations(half).await.is_err());
+
+    let ours = ours.translate(&locale("es")).await.unwrap().unwrap();
+    assert_eq!(ours.title, "Nuestro");
+    assert_eq!(translation_count().await, 1);
+    assert_eq!(titles().await, ["Suyo"]);
+    std::fs::remove_file(&file).unwrap();
+}
+
+#[model]
+struct Article {
+    id: i64,
+    slug: String,
+    #[has_many]
+    translations: HasMany<ArticleTranslation>,
+}
+
+#[model]
+struct ArticleTranslation {
+    id: Uuid,
+    article_id: i64,
+    locale: String,
+    title: String,
+}
+
+impl Translatable for Article {
+    type Translation = ArticleTranslation;
+
+    const TRANSLATED_ATTRIBUTES: &'static [&'static str] = &["title"];
+
+    fn translations_relation()
+    -> impl Relation<Self, Related = ArticleTranslation> + Fn(&Self) -> Builder<ArticleTranslation>
+    {
+        Article::translations
+    }
+
+    fn loaded_translations(&self) -> &HasMany<ArticleTranslation> {
+        &self.translations
+    }
 }
 
 #[laravel::test(app = with_fallback)]

@@ -95,7 +95,12 @@ pub(crate) async fn save_translations<M: Translatable>(
     let columns = TranslationColumns::of::<M>()?;
     let rows = locale_rows(model, &columns, translations)?;
 
-    let connection = match M::Translation::META.connection {
+    // The connection the reading methods query: the translation model's own, or else the one the
+    // model was read from. The framework has no documented way to ask a model for it.
+    let connection = match M::Translation::META
+        .connection
+        .or_else(|| model.__connection().name())
+    {
         Some(name) => db::connection(name)?,
         None => db::default_connection()?,
     };
