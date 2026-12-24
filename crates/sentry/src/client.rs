@@ -132,8 +132,8 @@ impl Sentry {
     }
 
     /// The hub for the work at hand: the request's own hub while a request is handled, which
-    /// carries its URL, headers and breadcrumbs, the job's own while a worker runs one, and the
-    /// application's hub otherwise.
+    /// carries its URL, headers and breadcrumbs, the job's, scheduled task's or background work's
+    /// own while one runs, and the application's hub otherwise.
     #[must_use]
     pub fn hub(&self) -> Arc<Hub> {
         current_hub(&self.0.hub)
@@ -223,14 +223,23 @@ impl Sentry {
 
 /// The thread's hub when it sends to the application's client, or the application's hub.
 pub(crate) fn current_hub(application_hub: &Arc<Hub>) -> Arc<Hub> {
-    let current = Hub::current();
-    let is_ours = match (current.client(), application_hub.client()) {
-        (Some(current), Some(application)) => Arc::ptr_eq(&current, &application),
+    ours_or(Hub::current(), application_hub)
+}
+
+/// The process's hub, which has what the application set while it started, when it sends to the
+/// application's client, or the application's hub.
+pub(crate) fn process_hub(application_hub: &Arc<Hub>) -> Arc<Hub> {
+    ours_or(Hub::main(), application_hub)
+}
+
+fn ours_or(hub: Arc<Hub>, application_hub: &Arc<Hub>) -> Arc<Hub> {
+    let is_ours = match (hub.client(), application_hub.client()) {
+        (Some(client), Some(application)) => Arc::ptr_eq(&client, &application),
         _ => false,
     };
 
     if is_ours {
-        current
+        hub
     } else {
         Arc::clone(application_hub)
     }
