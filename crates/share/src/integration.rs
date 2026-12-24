@@ -9,18 +9,16 @@ impl Share {
     /// URL longer than [`MAX_URL_LENGTH`](Self::MAX_URL_LENGTH), so a visitor can't make the page
     /// fail by adding to it.
     ///
-    /// ```ignore
-    /// use laravel::inertia::{self, Page, props};
+    /// ```
     /// use laravel::prelude::*;
-    /// use laravel_share::Share;
+    /// use laravel_share::{Share, ShareLink};
     ///
-    /// pub async fn show(request: Request) -> laravel::Result<Page> {
+    /// pub async fn links(request: Request) -> laravel::Result<Json<Vec<ShareLink>>> {
     ///     let share = Share::current_page(&request, "Te invito a mi cumpleaños")?
     ///         .whatsapp()
-    ///         .email()
-    ///         .links();
+    ///         .email();
     ///
-    ///     Ok(inertia::render("Events/Show", props! { share }))
+    ///     Ok(Json(share.links()))
     /// }
     /// ```
     ///

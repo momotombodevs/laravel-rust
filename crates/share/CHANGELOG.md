@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: `Share::current_page` leaves out the query string when it makes the URL longer than 2048 bytes. The page answered `500`.
+- Added: `twitter`, the name of X in the PHP package, is read as `x` in `SHARE_DEFAULT_NETWORKS`, in `share_links` and when parsing a `Network`.
+- Fixed: the examples of the documentation compile.
+- Added the copyright notice of `jorenvanhocht/laravel-share` to the license.
+
 ## 0.1.0 - 2026-12-07
 
 - Share links for WhatsApp, Telegram, Facebook, X, LinkedIn, Reddit and email, with every value percent-encoded.
