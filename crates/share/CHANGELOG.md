@@ -5,6 +5,7 @@
 - Breaking: requires Laravel Rust 0.5. For Laravel Rust 0.2, stay on 0.1.
 - Breaking: `ShareConfig` is `#[non_exhaustive]`, so a new setting is no longer a breaking change. Change it with `config.section_mut`, as before; a struct literal no longer compiles.
 - Breaking: `ShareLink` is `#[non_exhaustive]`. Read its fields as before; a struct literal no longer compiles.
+- Breaking: `Network::ALL` is a slice instead of an array of 7, so a new network is no longer a breaking change. Iterate it with `for &network in Network::ALL`.
 
 ## 0.1.1 - 2026-12-24
 
