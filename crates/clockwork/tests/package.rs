@@ -571,6 +571,123 @@ async fn a_token_the_application_did_not_issue_is_refused(app: Application) {
     }
 }
 
+fn php_style_password() -> Application {
+    configure()
+        .with_envs([
+            ("CLOCKWORK_AUTHENTICATION", "true"),
+            ("CLOCKWORK_AUTHENTICATION_PASSWORD", "hunter2"),
+        ])
+        .create()
+}
+
+#[laravel::test(app = php_style_password)]
+async fn the_php_packages_variables_set_the_password(app: Application) {
+    app.post("/__clockwork/auth")
+        .json(json!({ "password": "true" }))
+        .await
+        .assert_forbidden();
+    app.post("/__clockwork/auth")
+        .json(json!({ "password": "hunter2" }))
+        .await
+        .assert_ok();
+}
+
+fn authentication_off() -> Application {
+    configure()
+        .with_env("CLOCKWORK_AUTHENTICATION", "false")
+        .create()
+}
+
+#[laravel::test(app = authentication_off)]
+async fn authentication_false_asks_for_no_password(app: Application) {
+    local_disk();
+    let id = clockwork_id_of(&app, "/users").await;
+
+    assert_eq!(metadata(&app, &id).await["uri"], "/users");
+}
+
+#[laravel::test]
+async fn authentication_true_without_a_password_stops_the_application() {
+    let error = configure()
+        .with_env("CLOCKWORK_AUTHENTICATION", "true")
+        .create()
+        .boot()
+        .await
+        .expect_err("booting should fail")
+        .to_string();
+
+    assert!(
+        error.contains("CLOCKWORK_AUTHENTICATION_PASSWORD"),
+        "{error}"
+    );
+}
+
+#[laravel::test]
+async fn authentication_true_without_a_password_is_fine_while_clockwork_is_off() {
+    configure()
+        .with_envs([
+            ("CLOCKWORK_AUTHENTICATION", "true"),
+            ("APP_ENV", "production"),
+        ])
+        .create()
+        .boot()
+        .await
+        .unwrap();
+}
+
+#[laravel::test]
+async fn debug_mode_turns_it_on_only_in_development_environments() {
+    for (environment, records) in [
+        ("local", true),
+        ("testing", true),
+        ("development", true),
+        ("dev", true),
+        ("staging", false),
+        ("preview", false),
+        ("prod", false),
+        ("live", false),
+        ("Production", false),
+    ] {
+        let app = configure().with_env("APP_ENV", environment).create();
+
+        let response = app
+            .scope(async || {
+                local_disk();
+                app.get("/users").await
+            })
+            .await;
+
+        let recorded = response.header("x-clockwork-id").is_some();
+        assert_eq!(recorded, records, "{environment}");
+    }
+}
+
+#[laravel::test]
+async fn clockwork_enable_turns_it_on_in_other_environments_but_not_in_production() {
+    for (environment, records) in [
+        ("staging", true),
+        ("preview", true),
+        ("prod", false),
+        ("live", false),
+        ("Production", false),
+        ("PROD", false),
+    ] {
+        let app = configure()
+            .with_envs([("APP_ENV", environment), ("CLOCKWORK_ENABLE", "true")])
+            .create();
+
+        let response = app
+            .scope(async || {
+                local_disk();
+                app.get("/users").await
+            })
+            .await;
+
+        let recorded = response.header("x-clockwork-id").is_some();
+        assert_eq!(recorded, records, "{environment}");
+    }
+}
+
 #[laravel::test(app = create)]
 async fn urls_in_headers_lose_their_query_string(app: Application) {
     let disk = local_disk();

@@ -16,15 +16,18 @@ use crate::logging::ClockworkLogLayer;
 ///     })
 /// ```
 ///
-/// While Clockwork is disabled (`CLOCKWORK_ENABLE=false`, or `APP_DEBUG=false` when it's unset,
-/// or `APP_ENV=production` without `CLOCKWORK_ALLOW_PRODUCTION=true`), the provider registers only the `clockwork:clean` command: no middleware, no log layer, no
-/// query listener, and no `/__clockwork` routes.
+/// While Clockwork is [disabled](ClockworkConfig::is_enabled), the provider registers only the
+/// `clockwork:clean` command: no middleware, no log layer, no query listener, and no
+/// `/__clockwork` routes.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ClockworkServiceProvider;
 
 impl ServiceProvider for ClockworkServiceProvider {
     fn config(&self, config: &mut Config, env: &Env) {
         config.discover(env!("CARGO_CRATE_NAME"), env);
+        config
+            .section_mut::<ClockworkConfig>()
+            .resolve_password(env);
     }
 
     fn register(&self, app: &mut Registrar) {
@@ -46,7 +49,13 @@ impl ServiceProvider for ClockworkServiceProvider {
                 "Clockwork is enabled but stays off because APP_ENV is production; \
                  set CLOCKWORK_ALLOW_PRODUCTION=true to override"
             ),
+            Activation::NeedsEnable => tracing::warn!(
+                "Clockwork stays off because APP_ENV isn't a development environment; \
+                 set CLOCKWORK_ENABLE=true to turn it on"
+            ),
             Activation::On => {
+                app.config().section::<ClockworkConfig>().validate()?;
+
                 #[cfg(feature = "database")]
                 app.resolve::<laravel::db::DatabaseManager>()
                     .await?

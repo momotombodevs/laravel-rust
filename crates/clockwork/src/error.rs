@@ -11,4 +11,10 @@ pub enum ClockworkError {
     /// A stored request could not be written or read as JSON.
     #[error("a Clockwork request could not be encoded or decoded: {0}")]
     Json(#[from] serde_json::Error),
+
+    /// `CLOCKWORK_AUTHENTICATION` is `true`, but no password is set.
+    #[error(
+        "`CLOCKWORK_AUTHENTICATION` is `true`, so `CLOCKWORK_AUTHENTICATION_PASSWORD` must hold the password"
+    )]
+    MissingPassword,
 }
