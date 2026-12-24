@@ -4,8 +4,9 @@ mod tokens;
 use std::collections::HashSet;
 
 use self::elements::{
-    declares_dns_prefetch, has_default_value, is_block, is_boolean_attribute, is_custom,
-    is_foreign, is_url_attribute, keeps_contents, link_loads_resource, runs_as_classic_script,
+    belongs_in_head, declares_dns_prefetch, has_default_value, is_block, is_boolean_attribute,
+    is_custom, is_foreign, is_url_attribute, is_void, keeps_contents, link_loads_resource,
+    runs_as_classic_script, shows_whitespace,
 };
 use self::tokens::{Attribute, Kind, Markup, StartTag};
 
@@ -237,11 +238,14 @@ impl<'a> Rewriter<'a> {
                     self.out.push(b'>');
                 }
             }
-            b"body" => self.in_head = false,
+            // The end tag of `head` is optional: whatever can't be in it closes it.
+            name if !belongs_in_head(name) => self.in_head = false,
             _ => {}
         }
         let closes_itself = is_foreign(&tag.name) && tag.self_closing;
-        if keeps_contents(&tag.name) && !closes_itself {
+        let shows_whitespace =
+            self.optimizations.collapse_whitespace && !is_void(&tag.name) && shows_whitespace(tag);
+        if (keeps_contents(&tag.name) || shows_whitespace) && !closes_itself {
             self.verbatim = Some(Verbatim::Element {
                 name: tag.name.clone(),
                 depth: 1,
@@ -271,9 +275,10 @@ impl<'a> Rewriter<'a> {
     fn flush_text(&mut self, after_text: Side) {
         self.text_ends_mid_markup = false;
         let whitespace_only = self.text.iter().all(u8::is_ascii_whitespace);
+        self.in_head &= whitespace_only;
         if !self.optimizations.collapse_whitespace {
             self.out.extend_from_slice(&self.text);
-        } else if !(self.in_head && whitespace_only) {
+        } else if !self.in_head {
             let mut text = self.text.as_slice();
             if self.before_text == Side::Block {
                 text = text.trim_ascii_start();
@@ -605,6 +610,55 @@ mod tests {
         let html = "<!--teleport start--><p>a</p><!--teleport end--><!--teleport start anchor--><!--teleport anchor-->";
 
         assert_eq!(run(Optimizations::REMOVE_COMMENTS, html), html);
+    }
+
+    #[test]
+    fn copies_elements_that_show_their_whitespace() {
+        for attribute in [
+            "class=\"mt-2 whitespace-pre-line\"",
+            "class=\"md:whitespace-pre-wrap\"",
+            "class=\"!whitespace-pre\"",
+            "class=\"whitespace-break-spaces\"",
+            "style=\"color: red; White-Space : PRE-wrap\"",
+            "style=\"white-space:break-spaces\"",
+            "style=\"white-space-collapse: preserve\"",
+        ] {
+            let html = format!("<div {attribute}>  a\n  <div> b  c </div>\n</div>");
+
+            assert_eq!(
+                run(
+                    Optimizations::COLLAPSE_WHITESPACE,
+                    &format!("{html}\n<p>  d  </p>")
+                ),
+                format!("{html}<p>d</p>"),
+            );
+        }
+    }
+
+    #[test]
+    fn collapses_whitespace_where_no_style_or_class_shows_it() {
+        let html = "<p class=\"whitespace-nowrap prefix\" style=\"white-space: nowrap; content: 'pre'\">  a  b  </p><br class=whitespace-pre-line><p>  c  </p>";
+
+        assert_eq!(
+            run(Optimizations::COLLAPSE_WHITESPACE, html),
+            "<p class=\"whitespace-nowrap prefix\" style=\"white-space: nowrap; content: 'pre'\">a b</p><br class=whitespace-pre-line><p>c</p>"
+        );
+    }
+
+    #[test]
+    fn whitespace_matters_from_the_first_tag_or_text_that_ends_an_unclosed_head() {
+        for (html, optimized) in [
+            (
+                "<head>\n<title>T</title>\n<b>a</b> <i>b</i>",
+                "<head><title>T</title><b>a</b> <i>b</i>",
+            ),
+            (
+                "<head><title>T</title>Hi <b>a</b> <i>b</i>",
+                "<head><title>T</title>Hi <b>a</b> <i>b</i>",
+            ),
+        ] {
+            assert_eq!(run(Optimizations::COLLAPSE_WHITESPACE, html), optimized);
+        }
     }
 
     #[test]
