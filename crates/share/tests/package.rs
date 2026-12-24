@@ -2,7 +2,7 @@
 
 use laravel::foundation::{ApplicationBuilder, StartupError};
 use laravel::testing::prelude::*;
-use laravel_share::{Network, Share, ShareConfig, ShareLink, ShareServiceProvider};
+use laravel_share::{Network, Networks, Share, ShareConfig, ShareLink, ShareServiceProvider};
 
 const PAGE: &str = "https://venis.app/e/abc123";
 
@@ -142,6 +142,17 @@ async fn current_page_shares_the_full_url_of_the_request(app: Application) {
         url.ends_with("%2Fevents%2Fabc123%3Fref%3Dinvite%26lang%3Des"),
         "{url}"
     );
+}
+
+#[laravel::test(app = create)]
+async fn current_page_leaves_out_a_query_that_makes_the_url_too_long(app: Application) {
+    let query = "x".repeat(Share::MAX_URL_LENGTH);
+    let response = app.get(format!("/events/abc123?filter={query}")).await;
+    response.assert_ok();
+
+    let links = response.json();
+    let url = links[0]["url"].as_str().unwrap();
+    assert!(url.ends_with("%2Fevents%2Fabc123"), "{url}");
 }
 
 #[laravel::test(app = create)]
