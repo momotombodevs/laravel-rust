@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.1 - 2026-12-24
 
 - Security: `authentication-log:purge` keeps each user's last successful sign-in, however old it is. It deleted it, and the next sign-in from a new device sent no `NewDevice` email. `AuthenticationLog::forget_user` still deletes everything.
 - Security: the emails name only browsers and systems they know, such as `Safari on iPhone`. They repeated the `User-Agent` header, where whoever fails a sign-in can write a message or a link.
