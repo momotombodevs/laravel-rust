@@ -1,5 +1,5 @@
 use laravel::db::{self, Condition, Expr, IntoExpr, Values};
-use laravel::model::Model;
+use laravel::model::{KeySource, Model, ModelKey};
 
 use crate::columns::{TranslationColumns, key_of};
 use crate::error::TranslatableError;
@@ -159,6 +159,10 @@ fn locale_rows<M: Translatable>(
                 row = row.set(column, value.clone());
                 changes = changes.set(column, value);
                 updates.push(column);
+            }
+            // Only a new row takes the key: `updates` leaves it out, so a stored row keeps its own.
+            if let KeySource::Generated(id) = <M::Translation as Model>::Key::source() {
+                row = row.set(M::Translation::META.key.name(), id);
             }
             if let Some(created_at) = created_at {
                 row = row.set(created_at, now.clone());

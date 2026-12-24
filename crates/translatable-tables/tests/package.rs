@@ -318,6 +318,32 @@ impl Translatable for Article {
     }
 }
 
+#[laravel::test(app = create)]
+async fn translations_with_a_uuid_key_get_one() {
+    for sql in [
+        "create table articles (id integer primary key, slug text not null)",
+        "create table article_translations (id text not null primary key, \
+         article_id integer not null, locale text not null, title text not null, \
+         unique (article_id, locale))",
+    ] {
+        let connection = db::default_connection().unwrap();
+        connection.query(sql).statement().await.unwrap();
+    }
+    let article = create!(Article { slug: "hello" }).await.unwrap();
+    let title = |text: &str| Translations::new().set(&locale("es"), "title", text.to_owned());
+
+    article.save_translations(title("Hola")).await.unwrap();
+    let first = article.translate(&locale("es")).await.unwrap().unwrap();
+    article.save_translations(title("Buenas")).await.unwrap();
+    let second = article.translate(&locale("es")).await.unwrap().unwrap();
+
+    assert_eq!(
+        (first.title.as_str(), second.title.as_str()),
+        ("Hola", "Buenas")
+    );
+    assert_eq!(first.id, second.id);
+}
+
 #[laravel::test(app = with_fallback)]
 async fn a_missing_locale_falls_back_when_the_fallback_is_on() {
     let post = post("hello", &[("en", "Hello")]).await;
