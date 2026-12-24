@@ -9,11 +9,14 @@ laravel::db::migrations!(fn migrations = "database/migrations");
 /// Registers the package with a Laravel application: the `AUTHENTICATION_LOG_*` settings, the
 /// `authentication_log_entries` migration, and the `authentication-log:purge` command.
 ///
-/// ```ignore
-/// Application::configure()
-///     .with_providers(|providers| {
-///         providers.add(laravel_authentication_log::AuthenticationLogServiceProvider);
-///     })
+/// ```no_run
+/// use laravel::Application;
+/// use laravel_authentication_log::AuthenticationLogServiceProvider;
+///
+/// let app = Application::configure().with_providers(|providers| {
+///     providers.add(AuthenticationLogServiceProvider);
+/// });
+/// # let _ = app;
 /// ```
 ///
 /// It also registers an [`AuthenticationLogRecipients`] that finds nobody, so no notification

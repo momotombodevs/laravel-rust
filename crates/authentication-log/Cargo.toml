@@ -1,6 +1,6 @@
 [package]
 name = "laravel-authentication-log"
-version = "0.1.0"
+version = "0.1.1"
 description = "Log logins, failed logins and logouts for Laravel Rust, notify users of sign-ins from new devices, and purge old entries. Rust port of rappasoft/laravel-authentication-log. Community package, not affiliated with Laravel."
 readme = "README.md"
 keywords = ["laravel", "laravel-rust", "authentication", "login", "audit"]
@@ -20,6 +20,10 @@ include = [
     "/LICENSE.md",
     "/CHANGELOG.md",
 ]
+
+# docs.rs builds the crate on its own, and the `database` feature needs a driver to compile.
+[package.metadata.docs.rs]
+features = ["laravel-rust/database-sqlite"]
 
 [package.metadata.release]
 verify = false

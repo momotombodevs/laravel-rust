@@ -5,17 +5,29 @@
 //! A Rust port of
 //! [`rappasoft/laravel-authentication-log`](https://github.com/rappasoft/laravel-authentication-log).
 //!
-//! ```ignore
+//! ```no_run
 //! use laravel::auth::Auth;
 //! use laravel::prelude::*;
 //! use laravel_authentication_log::AuthenticationLog;
 //!
-//! pub async fn logout(auth: Auth<User>, user: Authenticated<User>, request: Request) -> laravel::Result<Redirect> {
-//!     AuthenticationLog::logout(&request, user.id).await?;
+//! pub async fn logout(
+//!     auth: Auth<User>,
+//!     user: Authenticated<User>,
+//!     request: Request,
+//! ) -> laravel::Result<Redirect> {
 //!     auth.logout().await?;
+//!     // The user is signed out even when the log can't be written.
+//!     if let Err(error) = AuthenticationLog::logout(&request, user.id).await {
+//!         laravel::report(error);
+//!     }
 //!
 //!     Ok(Redirect::to("/"))
 //! }
+//! # use laravel::auth::{Authenticatable, RememberToken};
+//! # use laravel::hash::PasswordHash;
+//! # #[laravel::model::model]
+//! # #[derive(Authenticatable)]
+//! # pub struct User { id: i64, email: String, #[serde(skip)] password: PasswordHash, #[serde(skip)] remember_token: Option<RememberToken> }
 //! ```
 
 mod config;

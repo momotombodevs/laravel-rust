@@ -18,7 +18,7 @@ Laravel Rust 0.2 has no authentication events, so there is nothing to listen for
 
 ### How does it decide that a device is new?
 
-A sign-in counts as a new device when the same user has never signed in successfully with the same IP address and the same `User-Agent`. A user's first sign-in never sends an email, and failed attempts never make a device known.
+A sign-in counts as a new device when the same user has never signed in successfully with the same IP address and the same browser, whatever its version. A user's first sign-in never sends an email, and failed attempts never make a device known.
 
 ### Does it work with PostgreSQL, MySQL and SQLite?
 
@@ -26,7 +26,7 @@ Yes. The package enables Laravel Rust's `database` feature and your application 
 
 ### Is storing IP addresses allowed under the GDPR?
 
-IP addresses and user agents are personal data. Tell your users you keep them, schedule `authentication-log:purge` with a retention that fits your needs, and call `AuthenticationLog::forget_user` when a user deletes their account.
+IP addresses and user agents are personal data. Tell your users you keep them, schedule `authentication-log:purge` with a retention that fits your needs (it keeps each user's last sign-in, to notice new devices), and call `AuthenticationLog::forget_user` when a user deletes their account.
 
 ### Does it stop brute-force attacks?
 
