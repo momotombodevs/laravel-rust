@@ -1162,3 +1162,18 @@ fn an_event_change_only_needs_to_be_send() {
         event.name.clear();
     }));
 }
+
+#[laravel::test(app = create)]
+async fn index_names_fit_in_every_database(_app: Application) {
+    let longest = laravel::db::query!(
+        "select name from sqlite_master where type = 'index' and tbl_name like 'mobile_pass_%' \
+         order by length(name) desc limit 1"
+    )
+    .scalar::<String>()
+    .await
+    .unwrap()
+    .unwrap();
+
+    // PostgreSQL cuts names at 63 bytes, and MySQL rejects those over 64.
+    assert!(longest.len() <= 63, "{longest}");
+}

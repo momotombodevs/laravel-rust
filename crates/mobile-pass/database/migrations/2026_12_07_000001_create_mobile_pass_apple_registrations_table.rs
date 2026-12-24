@@ -15,7 +15,10 @@ pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
             table.string("push_token").length(200);
             table.timestamps();
 
-            table.unique(["mobile_pass_id", "device_library_identifier"]);
+            // The name Laravel would give it is too long for MySQL.
+            table
+                .unique(["mobile_pass_id", "device_library_identifier"])
+                .name("mobile_pass_apple_registrations_pass_device_unique");
         })
         .await
 }
