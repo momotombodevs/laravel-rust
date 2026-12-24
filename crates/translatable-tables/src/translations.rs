@@ -1,5 +1,5 @@
-use laravel::db::{self, Condition, Expr, IntoExpr, Values};
-use laravel::model::Model;
+use laravel::db::{self, Condition, Driver, Expr, IntoExpr, Values};
+use laravel::model::{KeySource, Model, ModelKey};
 
 use crate::columns::{TranslationColumns, key_of};
 use crate::error::TranslatableError;
@@ -95,7 +95,12 @@ pub(crate) async fn save_translations<M: Translatable>(
     let columns = TranslationColumns::of::<M>()?;
     let rows = locale_rows(model, &columns, translations)?;
 
-    let connection = match M::Translation::META.connection {
+    // The connection the reading methods query: the translation model's own, or else the one the
+    // model was read from. The framework has no documented way to ask a model for it.
+    let connection = match M::Translation::META
+        .connection
+        .or_else(|| model.__connection().name())
+    {
         Some(name) => db::connection(name)?,
         None => db::default_connection()?,
     };
@@ -105,9 +110,17 @@ pub(crate) async fn save_translations<M: Translatable>(
                 let stored = connection.table(columns.table()).filter(locale_row.stored);
                 // An upsert alone can't update some attributes of a stored row: PostgreSQL and
                 // SQLite check NOT NULL on the row it would insert before they detect the conflict.
-                if stored.exists().await? {
+                let is_stored = if connection.driver() == Driver::Sqlite {
+                    // A SQLite transaction that reads first fails with "database is locked" when
+                    // another one writes before it does. One that writes first waits its turn.
+                    stored.update(locale_row.changes).await? > 0
+                } else if stored.exists().await? {
                     stored.update(locale_row.changes).await?;
+                    true
                 } else {
+                    false
+                };
+                if !is_stored {
                     connection
                         .table(columns.table())
                         .upsert(
@@ -154,6 +167,10 @@ fn locale_rows<M: Translatable>(
                 row = row.set(column, value.clone());
                 changes = changes.set(column, value);
                 updates.push(column);
+            }
+            // Only a new row takes the key: `updates` leaves it out, so a stored row keeps its own.
+            if let KeySource::Generated(id) = <M::Translation as Model>::Key::source() {
+                row = row.set(M::Translation::META.key.name(), id);
             }
             if let Some(created_at) = created_at {
                 row = row.set(created_at, now.clone());

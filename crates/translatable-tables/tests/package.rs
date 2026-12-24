@@ -8,11 +8,13 @@
 
 use std::sync::{Arc, Mutex};
 
+use laravel::config::database::ConnectionConfig;
 use laravel::db::{self, Builder, Direction};
 use laravel::foundation::ApplicationBuilder;
 use laravel::http::{Next, Request, Response, middleware};
 use laravel::model::{HasMany, Relation, create, model};
 use laravel::prelude::*;
+use laravel::str::Uuid;
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
 use laravel_translatable_tables::{
@@ -58,6 +60,10 @@ impl Translatable for Post {
 }
 
 fn configure() -> ApplicationBuilder {
+    base().refresh_database()
+}
+
+fn base() -> ApplicationBuilder {
     Application::configure()
         .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_envs([
@@ -68,7 +74,6 @@ fn configure() -> ApplicationBuilder {
             ("TRANSLATABLE_TABLES_FALLBACK_LOCALE", "en"),
         ])
         .with_migrations(migrations())
-        .refresh_database()
         .with_providers(|providers| {
             providers.add(TranslatableTablesServiceProvider);
         })
@@ -84,6 +89,18 @@ fn configure() -> ApplicationBuilder {
 
 fn create() -> Application {
     configure().create()
+}
+
+/// `refresh_database` runs the whole test on one connection. Here the writes come from several.
+fn on_a_sqlite_file() -> Application {
+    let path = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("translations.sqlite");
+    let _ = std::fs::remove_file(&path);
+    base()
+        .with_env(
+            "DATABASE_URL",
+            format!("sqlite://{}?mode=rwc", path.display()),
+        )
+        .create()
 }
 
 fn with_fallback() -> Application {
@@ -238,6 +255,109 @@ async fn a_failed_row_rolls_back_the_rows_before_it() {
     assert_eq!(translation_count().await, 0);
 }
 
+#[laravel::test(app = create)]
+async fn saving_writes_to_the_connection_the_model_was_read_from() {
+    let file = std::env::temp_dir().join(format!("translatable-{}.sqlite", std::process::id()));
+    let _ = std::fs::remove_file(&file);
+    let url = format!("sqlite://{}?mode=rwc", file.display());
+    db::manager().add_connection("tenant", ConnectionConfig::new(url));
+    let tenant = db::connection("tenant").unwrap();
+    for sql in [
+        "create table posts (id integer primary key, slug text not null)",
+        "create table post_translations (id integer primary key, post_id integer not null, \
+         locale text not null, title text not null, body text, secret text, created_at text, \
+         updated_at text, unique (post_id, locale))",
+        "insert into posts values (1, 'theirs')",
+    ] {
+        tenant.query(sql).statement().await.unwrap();
+    }
+    let titles = async || {
+        let query = PostTranslation::query().connection("tenant");
+        let rows = query.order_by("locale").get().await.unwrap();
+        rows.into_iter().map(|row| row.title).collect::<Vec<_>>()
+    };
+
+    // A post with the same key in the default database.
+    let ours = post("ours", &[("es", "Nuestro")]).await;
+    let theirs = Post::query().connection("tenant").first().await;
+    let theirs = theirs.unwrap().unwrap();
+    assert_eq!((ours.id, theirs.slug.as_str()), (theirs.id, "theirs"));
+
+    theirs
+        .save_translations(Translations::new().set(&locale("es"), "title", "Suyo"))
+        .await
+        .unwrap();
+    // The second row misses its title, so neither is saved.
+    let half = Translations::new()
+        .set(&locale("en"), "title", "Theirs")
+        .set(&locale("fr"), "body", "Corps");
+    assert!(theirs.save_translations(half).await.is_err());
+
+    let ours = ours.translate(&locale("es")).await.unwrap().unwrap();
+    assert_eq!(ours.title, "Nuestro");
+    assert_eq!(translation_count().await, 1);
+    assert_eq!(titles().await, ["Suyo"]);
+    std::fs::remove_file(&file).unwrap();
+}
+
+#[model]
+struct Article {
+    id: i64,
+    slug: String,
+    #[has_many]
+    translations: HasMany<ArticleTranslation>,
+}
+
+#[model]
+struct ArticleTranslation {
+    id: Uuid,
+    article_id: i64,
+    locale: String,
+    title: String,
+}
+
+impl Translatable for Article {
+    type Translation = ArticleTranslation;
+
+    const TRANSLATED_ATTRIBUTES: &'static [&'static str] = &["title"];
+
+    fn translations_relation()
+    -> impl Relation<Self, Related = ArticleTranslation> + Fn(&Self) -> Builder<ArticleTranslation>
+    {
+        Article::translations
+    }
+
+    fn loaded_translations(&self) -> &HasMany<ArticleTranslation> {
+        &self.translations
+    }
+}
+
+#[laravel::test(app = create)]
+async fn translations_with_a_uuid_key_get_one() {
+    for sql in [
+        "create table articles (id integer primary key, slug text not null)",
+        "create table article_translations (id text not null primary key, \
+         article_id integer not null, locale text not null, title text not null, \
+         unique (article_id, locale))",
+    ] {
+        let connection = db::default_connection().unwrap();
+        connection.query(sql).statement().await.unwrap();
+    }
+    let article = create!(Article { slug: "hello" }).await.unwrap();
+    let title = |text: &str| Translations::new().set(&locale("es"), "title", text.to_owned());
+
+    article.save_translations(title("Hola")).await.unwrap();
+    let first = article.translate(&locale("es")).await.unwrap().unwrap();
+    article.save_translations(title("Buenas")).await.unwrap();
+    let second = article.translate(&locale("es")).await.unwrap().unwrap();
+
+    assert_eq!(
+        (first.title.as_str(), second.title.as_str()),
+        ("Hola", "Buenas")
+    );
+    assert_eq!(first.id, second.id);
+}
+
 #[laravel::test(app = with_fallback)]
 async fn a_missing_locale_falls_back_when_the_fallback_is_on() {
     let post = post("hello", &[("en", "Hello")]).await;
@@ -353,6 +473,28 @@ async fn order_by_translation_orders_by_the_current_locale() {
     };
     assert_eq!(slugs(&ascending), ["two", "one", "four", "three"]);
     assert_eq!(slugs(&descending), ["four", "one", "two", "three"]);
+}
+
+#[laravel::test(app = create)]
+async fn the_translated_order_can_be_paginated_by_number_but_not_by_cursor() {
+    for (slug, title) in [("b", "Banana"), ("a", "Apple"), ("c", "Cherry")] {
+        post(slug, &[("en", title)]).await;
+    }
+    let query = Post::query();
+    let query = query.order_by_translation("title", Direction::Asc).unwrap();
+
+    let page = query.paginate(2).await.unwrap();
+    let simple = query.simple_paginate(2).await.unwrap();
+
+    let slugs = |posts: &[Post]| {
+        posts
+            .iter()
+            .map(|post| post.slug.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(slugs(page.items()), ["a", "b"]);
+    assert_eq!(slugs(simple.items()), ["a", "b"]);
+    assert!(query.cursor_paginate(2).await.is_err());
 }
 
 #[laravel::test(app = create)]
@@ -523,4 +665,41 @@ async fn translated_queries_compile_to_bound_sql_on_postgres() {
     assert!(sql.text().contains("$3"), "{}", sql.text());
     assert!(!sql.text().contains("Hola"), "{}", sql.text());
     assert!(!sql.text().contains("'en'"), "{}", sql.text());
+}
+
+#[laravel::test(app = on_a_sqlite_file)]
+async fn simultaneous_saves_wait_for_each_other_on_sqlite(app: Application) {
+    app.command("migrate --force").await;
+    let mut posts = Vec::new();
+    for number in 0..10 {
+        let post = create!(Post {
+            slug: format!("post-{number}")
+        })
+        .await;
+        posts.push(post.unwrap().id);
+    }
+
+    for title in ["created", "updated"] {
+        let pending: Vec<_> = posts
+            .iter()
+            .map(|&id| {
+                laravel::task::spawn(async move {
+                    let post = Post::find(id).await?.or_abort(404)?;
+                    let translations = Translations::new()
+                        .set(&Locale::parse("en")?, "title", title)
+                        .set(&Locale::parse("es")?, "title", title);
+                    post.save_translations(translations).await
+                })
+            })
+            .collect();
+        for save in pending {
+            save.await.unwrap().unwrap();
+        }
+        let saved = PostTranslation::query()
+            .filter(PostTranslation::title.eq(title))
+            .count()
+            .await
+            .unwrap();
+        assert_eq!(saved, 20);
+    }
 }
