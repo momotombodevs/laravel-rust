@@ -25,10 +25,15 @@ cargo add laravel-share
 `Share` works on its own. To read the `SHARE_*` settings and add the `share_links` function to your views, register the service provider in `src/app.rs`:
 
 ```rust
-Application::configure()
-    .with_providers(|providers| {
-        providers.add(laravel_share::ShareServiceProvider);
+use laravel::Application;
+use laravel::foundation::ApplicationBuilder;
+use laravel_share::ShareServiceProvider;
+
+pub fn configure() -> ApplicationBuilder {
+    Application::configure().with_providers(|providers| {
+        providers.add(ShareServiceProvider);
     })
+}
 ```
 
 To use the `share_links` function in MiniJinja views, turn on the `minijinja` feature. An application that renders only Inertia pages leaves it off, so MiniJinja isn't compiled in:
@@ -69,7 +74,7 @@ export default function Show({ share }: { share: ShareLink[] }) {
 }
 ```
 
-`Share::current_page` uses the request's full URL, query string included, built from the request's `Host` header. Behind a load balancer, [trust it as a proxy](https://laravel.com/rust/docs/middleware#trusting-proxies) so the URL has the scheme and host your visitors use, and only accept your own hosts, so a forged `Host` can't put another domain in the links. Don't share a page whose query string holds a token or signature: it ends up in the shared link. Use `Share::page` with a clean URL instead.
+`Share::current_page` uses the request's full URL, built from the request's `Host` header. Behind a load balancer, [trust it as a proxy](https://laravel.com/rust/docs/middleware#trusting-proxies) so the URL has the scheme and host your visitors use, and only accept your own hosts, so a forged `Host` can't put another domain in the links. The query string is included, unless it makes the URL longer than 2048 bytes. Don't share a page whose query string holds a token or signature: it ends up in the shared link. Use `Share::page` with a clean URL instead.
 
 Add networks one by one, or several at once with `.networks(..)`, for example the configured defaults:
 
@@ -119,7 +124,7 @@ An invalid URL or an unknown network name makes the render fail with an error th
 | Reddit | `reddit` | `https://www.reddit.com/submit?url=<url>&title=<text>` | Post title |
 | Email | `email` | `mailto:?subject=<text>&body=<url>` | Subject |
 
-Every value is percent-encoded as a URL component (spaces as `%20`, so mail clients read them too). An empty text is left out of the link. Names are read ignoring case.
+Every value is percent-encoded as a URL component (spaces as `%20`, so mail clients read them too). An empty text is left out of the link. Names are read ignoring case, and `twitter`, X's name in the PHP package, is read as `x`.
 
 The formats were checked on 2026-12-07:
 

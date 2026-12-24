@@ -5,29 +5,34 @@ use crate::share::Share;
 
 impl Share {
     /// Starts share links for the page the request asked for: its full URL, query string
-    /// included, as [`Request::full_url`] gives it.
+    /// included, as [`Request::full_url`] gives it. The query string is left out when it makes the
+    /// URL longer than [`MAX_URL_LENGTH`](Self::MAX_URL_LENGTH), so a visitor can't make the page
+    /// fail by adding to it.
     ///
-    /// ```ignore
-    /// use laravel::inertia::{self, Page, props};
+    /// ```
     /// use laravel::prelude::*;
-    /// use laravel_share::Share;
+    /// use laravel_share::{Share, ShareLink};
     ///
-    /// pub async fn show(request: Request) -> laravel::Result<Page> {
+    /// pub async fn links(request: Request) -> laravel::Result<Json<Vec<ShareLink>>> {
     ///     let share = Share::current_page(&request, "Te invito a mi cumpleaños")?
     ///         .whatsapp()
-    ///         .email()
-    ///         .links();
+    ///         .email();
     ///
-    ///     Ok(inertia::render("Events/Show", props! { share }))
+    ///     Ok(Json(share.links()))
     /// }
     /// ```
     ///
     /// # Errors
     ///
     /// Fails as [`page`](Self::page) does, such as when the URL is longer than
-    /// [`MAX_URL_LENGTH`](Self::MAX_URL_LENGTH).
+    /// [`MAX_URL_LENGTH`](Self::MAX_URL_LENGTH) without its query string.
     pub fn current_page(request: &Request, text: impl Into<String>) -> Result<Self, ShareError> {
-        Self::page(request.full_url(), text)
+        let url = request.full_url();
+        let url = match url.split_once('?') {
+            Some((without_query, _)) if url.len() > Self::MAX_URL_LENGTH => without_query,
+            _ => &url,
+        };
+        Self::page(url, text)
     }
 }
 

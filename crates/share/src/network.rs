@@ -143,12 +143,16 @@ impl fmt::Display for Network {
     }
 }
 
-/// Reads a network's name, ignoring case and surrounding spaces.
+/// Reads a network's name, ignoring case and surrounding spaces. `"twitter"`, X's name in the PHP
+/// package, is read as [`Network::X`].
 impl FromStr for Network {
     type Err = ShareError;
 
     fn from_str(name: &str) -> Result<Self, Self::Err> {
         let name = name.trim();
+        if name.eq_ignore_ascii_case("twitter") {
+            return Ok(Self::X);
+        }
         Self::ALL
             .into_iter()
             .find(|network| network.name().eq_ignore_ascii_case(name))
