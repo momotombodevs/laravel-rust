@@ -5,7 +5,7 @@ use laravel::notification::{self, Notification};
 use laravel::time::{Span, Timestamp, ZonedDateTime};
 
 use crate::config::AuthenticationLogConfig;
-use crate::device::Device;
+use crate::device::{Device, is_same_browser};
 use crate::entry::{AuthenticationLogEntry, TABLE};
 use crate::error::AuthenticationLogError;
 use crate::notifications::{AuthenticationLogRecipients, FailedLogin, NewDevice, Recipient};
@@ -15,27 +15,35 @@ use crate::notifications::{AuthenticationLogRecipients, FailedLogin, NewDevice, 
 /// Laravel Rust 0.2 has no authentication events, so call it from your login and logout
 /// handlers:
 ///
-/// ```ignore
+/// ```no_run
 /// use laravel::auth::Auth;
+/// use laravel::db::col;
 /// use laravel::prelude::*;
+/// use laravel::validation::{ValidRequest, invalid};
 /// use laravel_authentication_log::AuthenticationLog;
 ///
 /// pub async fn login(auth: Auth<User>, login: ValidRequest<Login>) -> laravel::Result<Redirect> {
-///     match auth.validate(&login.email, &login.password).await? {
-///         Some(user) => {
-///             auth.login(&user).await?;
-///             AuthenticationLog::login(login.request(), user.id).await?;
+///     let Some(user) = auth.validate(&login.email, &login.password).await? else {
+///         let account = User::query().filter(col("email").eq(&login.email)).first().await?;
+///         AuthenticationLog::failed(login.request(), account.map(|user| user.id)).await?;
 ///
-///             Ok(Redirect::intended(dashboard::show, ()))
-///         }
-///         None => {
-///             let known = User::query().filter(col("email").eq(&login.email)).first().await?;
-///             AuthenticationLog::failed(login.request(), known.map(|user| user.id)).await?;
+///         invalid!(email => "These credentials do not match our records.");
+///     };
 ///
-///             invalid!(email => "These credentials do not match our records.");
-///         }
-///     }
+///     auth.login(&user).remember(login.remember).await?;
+///     AuthenticationLog::login(login.request(), user.id).await?;
+///
+///     Ok(Redirect::intended(dashboard::show, ()))
 /// }
+/// # use laravel::auth::{Authenticatable, RememberToken};
+/// # use laravel::hash::{Password, PasswordHash};
+/// # #[laravel::model::model]
+/// # #[derive(Authenticatable)]
+/// # pub struct User { id: i64, email: String, #[serde(skip)] password: PasswordHash, #[serde(skip)] remember_token: Option<RememberToken> }
+/// # #[laravel::input]
+/// # #[validate(anyone)]
+/// # pub struct Login { email: String, password: Password, remember: bool }
+/// # mod dashboard { pub async fn show() -> &'static str { "" } }
 /// ```
 ///
 /// User IDs are `i64`, the type of an `id()` column and of a model's ID.
@@ -47,7 +55,7 @@ impl AuthenticationLog {
     ///
     /// When the user has signed in before, but never from this IP address and browser, the
     /// user is sent a [`NewDevice`] notification, unless `AUTHENTICATION_LOG_NOTIFY_NEW_DEVICE`
-    /// is off. A notification that fails is reported, not returned, so the sign-in still
+    /// is off. An update of the browser or its system isn't a new device. A notification that fails is reported, not returned, so the sign-in still
     /// succeeds.
     ///
     /// # Errors
@@ -82,7 +90,8 @@ impl AuthenticationLog {
     /// With `AUTHENTICATION_LOG_NOTIFY_FAILED` on, a known account's user is sent a
     /// [`FailedLogin`] notification, at most one per `AUTHENTICATION_LOG_FAILED_NOTIFY_WINDOW`
     /// minutes, counted in the application's cache. When the cache or the send fails, the
-    /// error is reported, not returned, and no notification is sent.
+    /// error is reported, not returned, and no notification is sent; the next failed sign-in
+    /// tries again.
     ///
     /// # Errors
     ///
@@ -96,7 +105,7 @@ impl AuthenticationLog {
         if let Some(user_id) = user_id.filter(|_| config.notify_failed) {
             match claim_failed_notification(user_id, config.failed_notify_window).await {
                 Ok(true) => {
-                    notify(
+                    let sent = notify(
                         user_id,
                         FailedLogin {
                             ip_address: device.ip_address,
@@ -105,6 +114,10 @@ impl AuthenticationLog {
                         },
                     )
                     .await;
+                    if !sent {
+                        // Let the next failed attempt send it.
+                        release_failed_notification(user_id).await;
+                    }
                 }
                 Ok(false) => {}
                 Err(error) => laravel::report(error),
@@ -115,7 +128,7 @@ impl AuthenticationLog {
     }
 
     /// Record that the user signed out: set `logout_at` on the user's latest successful sign-in
-    /// from this request's IP address and browser that is still open.
+    /// from this request's IP address and browser, whatever its version, that is still open.
     ///
     /// When no such sign-in is open, it changes nothing.
     ///
@@ -125,22 +138,24 @@ impl AuthenticationLog {
     pub async fn logout(request: &Request, user_id: i64) -> laravel::Result<()> {
         let device = Device::of(request);
 
-        let open = db::table(TABLE)
+        let open: Vec<AuthenticationLogEntry> = db::table(TABLE)
             .filter(
                 col("user_id").eq(user_id)
                     & col("ip_address").eq(device.ip_address)
-                    & col("user_agent").eq(device.user_agent.as_str())
                     & col("login_successful").eq(true)
                     & col("logout_at").is_null(),
             )
             .order_by(col("login_at").desc())
             .order_by(col("id").desc())
-            .value::<i64>("id")
+            .get()
             .await?;
+        let latest = open
+            .iter()
+            .find(|entry| is_same_browser(&entry.user_agent, &device.user_agent));
 
-        if let Some(id) = open {
+        if let Some(AuthenticationLogEntry { id, .. }) = latest {
             db::table(TABLE)
-                .filter(col("id").eq(id) & col("logout_at").is_null())
+                .filter(col("id").eq(*id) & col("logout_at").is_null())
                 .update(values! { logout_at: laravel::now().timestamp() })
                 .await?;
         }
@@ -178,8 +193,12 @@ impl AuthenticationLog {
             .await
     }
 
-    /// Delete every entry older than `AUTHENTICATION_LOG_PURGE_DAYS` days, and return how many
+    /// Delete the entries older than `AUTHENTICATION_LOG_PURGE_DAYS` days, and return how many
     /// were deleted. The `authentication-log:purge` command calls it.
+    ///
+    /// Each user's last successful sign-in is kept, however old it is. Without it, the user would
+    /// look like one who never signed in, and a sign-in from a new device would send no
+    /// [`NewDevice`] notification. [`forget_user`](Self::forget_user) deletes it too.
     ///
     /// # Errors
     ///
@@ -188,8 +207,15 @@ impl AuthenticationLog {
     pub async fn purge() -> laravel::Result<u64> {
         let cutoff = purge_cutoff(&laravel::now(), settings()?.purge_days)?;
 
+        let last_sign_ins = db::table(TABLE)
+            .select((col("id").max().alias("id"),))
+            .filter(col("login_successful").eq(true))
+            .group_by(["user_id"]);
+        // MySQL doesn't let a delete read the table it deletes from, except as a derived table.
+        let kept = db::table(db::sub(last_sign_ins, "last_sign_ins")).select(["id"]);
+
         db::table(TABLE)
-            .filter(col("login_at").lt(cutoff))
+            .filter(col("login_at").lt(cutoff) & col("id").is_not_in(kept))
             .delete()
             .await
     }
@@ -223,15 +249,15 @@ async fn is_new_device(user_id: i64, device: &Device) -> laravel::Result<bool> {
         return Ok(false);
     }
 
-    let seen = successful
-        .filter(
-            col("ip_address").eq(device.ip_address)
-                & col("user_agent").eq(device.user_agent.as_str()),
-        )
-        .exists()
+    let seen: Vec<String> = successful
+        .filter(col("ip_address").eq(device.ip_address))
+        .distinct()
+        .pluck("user_agent")
         .await?;
 
-    Ok(!seen)
+    Ok(!seen
+        .iter()
+        .any(|user_agent| is_same_browser(user_agent, &device.user_agent)))
 }
 
 async fn record(
@@ -254,9 +280,14 @@ async fn record(
     Ok(login_at)
 }
 
-async fn notify<T: Notification<Recipient>>(user_id: i64, notification: T) {
-    if let Err(error) = send(user_id, notification).await {
-        laravel::report(error);
+/// Sends the notification, and returns whether that worked. A failure is reported.
+async fn notify<T: Notification<Recipient>>(user_id: i64, notification: T) -> bool {
+    match send(user_id, notification).await {
+        Ok(()) => true,
+        Err(error) => {
+            laravel::report(error);
+            false
+        }
     }
 }
 
@@ -271,12 +302,17 @@ async fn send<T: Notification<Recipient>>(user_id: i64, notification: T) -> lara
 async fn claim_failed_notification(user_id: i64, window_minutes: u32) -> laravel::Result<bool> {
     let window = failed_notify_window(&laravel::now(), window_minutes)?;
 
-    cache::add(
-        &format!("authentication_log:failed:{user_id}"),
-        true,
-        window,
-    )
-    .await
+    cache::add(&failed_notification_key(user_id), true, window).await
+}
+
+async fn release_failed_notification(user_id: i64) {
+    if let Err(error) = cache::forget(&failed_notification_key(user_id)).await {
+        laravel::report(error);
+    }
+}
+
+fn failed_notification_key(user_id: i64) -> String {
+    format!("authentication_log:failed:{user_id}")
 }
 
 fn failed_notify_window(now: &ZonedDateTime, minutes: u32) -> Result<Span, AuthenticationLogError> {

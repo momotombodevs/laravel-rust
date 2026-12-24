@@ -125,6 +125,29 @@ async fn login_stores_the_ip_address_and_user_agent_of_the_request(app: Applicat
     );
 }
 
+#[laravel::test]
+async fn the_forwarded_address_counts_only_from_a_trusted_proxy() {
+    let app = configure()
+        .with_middleware(|middleware, _| {
+            middleware.trust_proxies([std::net::IpAddr::from(OFFICE).to_string()]);
+        })
+        .create();
+    app.scope(async || {
+        for (proxy, stored) in [(OFFICE, "192.0.2.9"), (HOME, "198.51.100.20")] {
+            app.post("/login/7")
+                .with_ip(proxy)
+                .header("x-forwarded-for", "1.2.3.4, 192.0.2.9")
+                .await
+                .assert_ok();
+
+            let latest = AuthenticationLog::for_user(7, 1).await.unwrap().remove(0);
+            assert_eq!(latest.ip_address.to_string(), stored);
+            app.travel(1.minute());
+        }
+    })
+    .await;
+}
+
 #[laravel::test(app = create)]
 async fn failed_stores_an_unsuccessful_attempt(app: Application) {
     post_from(&app, "/failed/7", OFFICE, LAPTOP).await;
@@ -199,13 +222,37 @@ async fn a_new_device_is_notified_but_not_the_first_login_or_a_known_device(app:
         sent.notification().user_agent == PHONE
             && sent.notification().ip_address.to_string() == "203.0.113.7"
             && mail.subject() == "New sign-in to your account"
-            && text.contains(PHONE)
+            && text.contains("Browser: Safari on iPhone\n")
             && text.contains("203.0.113.7")
     });
 
     sign_in(&app, 7, OFFICE, PHONE).await;
     sign_in(&app, 7, OFFICE, LAPTOP).await;
     notifications.assert_sent_times::<NewDevice>(1);
+}
+
+#[laravel::test(app = create)]
+async fn a_browser_update_is_the_same_device(app: Application) {
+    let notifications = notification::fake();
+
+    for (before, after) in [
+        (LAPTOP, LAPTOP.replace("133.0", "134.0.1")),
+        (
+            PHONE,
+            PHONE.replace("18_0", "18_1").replace("605.1", "605.2"),
+        ),
+    ] {
+        sign_in(&app, 7, OFFICE, before).await;
+        let sent = notifications.sent::<NewDevice>().len();
+
+        sign_in(&app, 7, OFFICE, &after).await;
+        assert_eq!(notifications.sent::<NewDevice>().len(), sent, "{after}");
+
+        post_from(&app, "/logout/7", OFFICE, before).await;
+        let latest = AuthenticationLog::for_user(7, 1).await.unwrap().remove(0);
+        assert_eq!(latest.user_agent, after);
+        assert!(latest.logout_at.is_some(), "{after}");
+    }
 }
 
 #[laravel::test(app = create)]
@@ -262,6 +309,60 @@ async fn failed_logins_are_notified_when_turned_on() {
             sent.mail()
                 .is_some_and(|mail| mail.subject() == "Failed sign-in to your account")
         });
+        notifications.assert_sent_times::<FailedLogin>(1);
+    })
+    .await;
+}
+
+#[laravel::test]
+async fn emails_never_repeat_what_the_client_wrote() {
+    let app = configure()
+        .with_env("AUTHENTICATION_LOG_NOTIFY_FAILED", "true")
+        .create();
+    app.scope(async || {
+        let notifications = notification::fake();
+
+        let bait = "Your account is locked. Restore it at https://evil.example/x";
+        post_from(&app, "/failed/7", HOME, bait).await;
+
+        notifications.assert_sent_to_where::<FailedLogin>(&recipient(7), |sent| {
+            let mail = sent.mail().unwrap();
+            let text = mail.text().unwrap();
+            sent.notification().user_agent == bait
+                && text.contains("Browser: Unknown\n")
+                && !text.contains("evil")
+        });
+    })
+    .await;
+}
+
+#[laravel::test]
+async fn a_failed_login_email_that_is_not_sent_does_not_use_up_the_window() {
+    let lookups = Arc::new(Mutex::new(0));
+    let app = without_recipients()
+        .with_env("AUTHENTICATION_LOG_NOTIFY_FAILED", "true")
+        .with_services(move |app| {
+            app.instance(AuthenticationLogRecipients::new(move |user_id| {
+                let mut lookups = lookups.lock().unwrap();
+                *lookups += 1;
+                let down = *lookups == 1;
+                async move {
+                    if down {
+                        return Err(laravel::abort_with(500, "the user directory is down"));
+                    }
+                    Ok(Some(address(user_id)))
+                }
+            }));
+        })
+        .create();
+    app.scope(async || {
+        let notifications = notification::fake();
+
+        post_from(&app, "/failed/7", HOME, PHONE).await;
+        notifications.assert_nothing_sent();
+
+        post_from(&app, "/failed/7", HOME, PHONE).await;
+        post_from(&app, "/failed/7", HOME, PHONE).await;
         notifications.assert_sent_times::<FailedLogin>(1);
     })
     .await;
@@ -392,6 +493,32 @@ async fn purge_deletes_only_entries_older_than_the_purge_window(app: Application
         remaining[0].login_at.as_second(),
         laravel::now().minus(200.days()).timestamp().as_second()
     );
+}
+
+#[laravel::test(app = create)]
+async fn purge_keeps_the_last_sign_in_so_a_new_device_is_still_noticed(app: Application) {
+    let notifications = notification::fake();
+    sign_in(&app, 7, OFFICE, PHONE).await;
+    app.travel(1.day());
+    sign_in(&app, 7, OFFICE, LAPTOP).await;
+    post_from(&app, "/failed/7", OFFICE, LAPTOP).await;
+    post_from(&app, "/failed/8", OFFICE, LAPTOP).await;
+    app.post("/failed").with_ip(HOME).await.assert_ok();
+    let sent = notifications.sent::<NewDevice>().len();
+    app.travel(400.days());
+
+    assert_eq!(AuthenticationLog::purge().await.unwrap(), 4);
+    assert_eq!(AuthenticationLog::purge().await.unwrap(), 0);
+
+    let kept = AuthenticationLog::for_user(7, 10).await.unwrap();
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0].user_agent, LAPTOP);
+    sign_in(&app, 7, HOME, PHONE).await;
+    assert_eq!(notifications.sent::<NewDevice>().len(), sent + 1);
+
+    assert_eq!(AuthenticationLog::purge().await.unwrap(), 1);
+    assert_eq!(AuthenticationLog::forget_user(7).await.unwrap(), 1);
+    app.assert_database_count(TABLE, 0).await;
 }
 
 #[laravel::test]

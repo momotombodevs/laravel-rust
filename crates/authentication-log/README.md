@@ -6,7 +6,9 @@ A Rust port of [`rappasoft/laravel-authentication-log`](https://github.com/rappa
 
 ```rust
 use laravel::auth::Auth;
+use laravel::db::col;
 use laravel::prelude::*;
+use laravel::validation::{ValidRequest, invalid};
 use laravel_authentication_log::AuthenticationLog;
 
 pub async fn login(auth: Auth<User>, login: ValidRequest<Login>) -> laravel::Result<Redirect> {
@@ -33,10 +35,15 @@ cargo add laravel-authentication-log
 Register the service provider in `src/app.rs`. It adds the settings, the `authentication_log_entries` migration and the `authentication-log:purge` command:
 
 ```rust
-Application::configure()
-    .with_providers(|providers| {
-        providers.add(laravel_authentication_log::AuthenticationLogServiceProvider);
+use laravel::Application;
+use laravel::foundation::ApplicationBuilder;
+use laravel_authentication_log::AuthenticationLogServiceProvider;
+
+pub fn configure() -> ApplicationBuilder {
+    Application::configure().with_providers(|providers| {
+        providers.add(AuthenticationLogServiceProvider);
     })
+}
 ```
 
 Then create the table:
@@ -56,30 +63,43 @@ Laravel Rust 0.2 has no authentication events, so the package can't listen for s
 | `AuthenticationLog::login(&request, user_id)` | After a successful sign-in | A successful entry, and a `NewDevice` email when the device is new |
 | `AuthenticationLog::failed(&request, Some(user_id))` | After a failed sign-in for an existing account | A failed entry, and a `FailedLogin` email when turned on |
 | `AuthenticationLog::failed(&request, None)` | After a failed sign-in for an unknown account | A failed entry without a user |
-| `AuthenticationLog::logout(&request, user_id)` | Before or after `auth.logout()` | `logout_at` on the user's latest open entry from the same IP address and browser |
+| `AuthenticationLog::logout(&request, user_id)` | After `auth.logout()` | `logout_at` on the user's latest open entry from the same IP address and browser |
 
 Each call takes the request, for its IP address and `User-Agent` header. A login handler that validates a form gets it from `ValidRequest::request()`, as above. A logout handler can take `Request` as its last argument:
 
 ```rust
-pub async fn logout(auth: Auth<User>, user: Authenticated<User>, request: Request) -> laravel::Result<Redirect> {
-    AuthenticationLog::logout(&request, user.id).await?;
+use laravel::auth::Auth;
+use laravel::prelude::*;
+use laravel_authentication_log::AuthenticationLog;
+
+pub async fn logout(
+    auth: Auth<User>,
+    user: Authenticated<User>,
+    request: Request,
+) -> laravel::Result<Redirect> {
     auth.logout().await?;
+    // The user is signed out even when the log can't be written.
+    if let Err(error) = AuthenticationLog::logout(&request, user.id).await {
+        laravel::report(error);
+    }
 
     Ok(Redirect::to("/"))
 }
 ```
 
+A visitor whose "remember me" cookie signs them in again doesn't go through your login handler, so that sign-in is not recorded.
+
 User IDs are `i64`, the type of an `id()` column and of a model's ID. Applications whose users have UUID keys can't use 0.1.
 
 What is stored:
 
-- `ip_address` comes from `request.ip()`. Behind a load balancer or CDN, that's the proxy's address unless you trust it in `src/app.rs` with `middleware.trust_proxies([...])`, as [Trusting proxies](https://laravel.com/rust/docs/middleware#trusting-proxies) explains. Without it, every entry has the same IP address and every device looks known.
+- `ip_address` comes from `request.ip()`. Behind a load balancer or CDN, that's the proxy's address unless you trust it in `src/app.rs` with `middleware.trust_proxies([...])`, as [Trusting proxies](https://laravel.com/rust/docs/middleware#trusting-proxies) explains. Without it, every entry has the proxy's IP address, and a new device is noticed only by its browser.
 - `user_agent` is the `User-Agent` header without control characters, cut to 512 characters, or empty when the browser sent none.
 - `login_at` and `logout_at` come from `laravel::now()`, in UTC.
 
 ## New-device emails
 
-On a successful sign-in, the package looks for an earlier successful sign-in of the same user with the same IP address and the same user agent. When there is none, it sends the user a `NewDevice` email with the time, IP address and browser. It skips a user's first sign-in, since every device is new then. Failed attempts never make a device known.
+On a successful sign-in, the package looks for an earlier successful sign-in of the same user with the same IP address and the same browser. Versions don't count, so updating the browser or its system isn't a new device. When there is none, it sends the user a `NewDevice` email with the time, IP address and browser. It skips a user's first sign-in, since every device is new then. Failed attempts never make a device known.
 
 The package knows users only by their ID, so tell it where to email them. Register an `AuthenticationLogRecipients` in `src/app.rs`; until you do, no email is sent:
 
@@ -87,21 +107,23 @@ The package knows users only by their ID, so tell it where to email them. Regist
 use laravel::mail::Address;
 use laravel_authentication_log::AuthenticationLogRecipients;
 
-Application::configure()
-    .with_services(|app| {
-        app.instance(AuthenticationLogRecipients::new(|user_id| async move {
-            let user = User::find(user_id).await?;
+// In `configure()`, after `with_providers`:
+.with_services(|app| {
+    app.instance(AuthenticationLogRecipients::new(|user_id| async move {
+        let user = User::find(user_id).await?;
 
-            Ok(user.map(|user| Address::new(user.email).with_name(user.name)))
-        }));
-    })
+        Ok(user.map(|user| Address::new(user.email).with_name(user.name)))
+    }));
+})
 ```
 
 Return `Ok(None)` to skip a user, for example one who turned these emails off.
 
 Emails are queued with `notification::to(..).queue(..)`, so they need a queue worker unless `QUEUE_CONNECTION` is `sync`. If finding the address or queueing the email fails, the error goes to `laravel::report` and the sign-in still succeeds.
 
-Set `AUTHENTICATION_LOG_NOTIFY_FAILED=true` to also email users about failed sign-ins to their account (`FailedLogin`). Anyone who knows a user's email can make sign-ins fail, so a user gets at most one `FailedLogin` email per `AUTHENTICATION_LOG_FAILED_NOTIFY_WINDOW` minutes (60 by default), however many attempts fail. The package counts this in your application's [cache](https://laravel.com/rust/docs/cache) under `authentication_log:failed:{user_id}` keys. Use a store that all your servers share, such as `database` or `redis`; with the `memory` store each server keeps its own window. When the cache fails, the error is reported and no email is sent; the sign-in is still recorded.
+The email names the browser and system only when it knows them, as in `Safari on iPhone`. The rest of the user agent is left out: whoever tries to sign in writes it, and could put a message or a link in an email that you send.
+
+Set `AUTHENTICATION_LOG_NOTIFY_FAILED=true` to also email users about failed sign-ins to their account (`FailedLogin`). Anyone who knows a user's email can make sign-ins fail, so a user gets at most one `FailedLogin` email per `AUTHENTICATION_LOG_FAILED_NOTIFY_WINDOW` minutes (60 by default), however many attempts fail. The package counts this in your application's [cache](https://laravel.com/rust/docs/cache) under `authentication_log:failed:{user_id}` keys. Use a store that all your servers share, such as `database` or `redis`; with the `memory` store each server keeps its own window. When the cache or the send fails, the error is reported and no email is sent; the attempt is still recorded, and the next one tries again.
 
 > [!IMPORTANT]
 > Throttle your login route whether or not you turn this on, as [Throttling login attempts](https://laravel.com/rust/docs/authentication#throttling-login-attempts) shows. The window limits emails, not attempts: without throttling, an attacker can still guess passwords and fill `authentication_log_entries` with failed entries.
@@ -131,7 +153,7 @@ pub async fn sessions(user: Authenticated<User>) -> laravel::Result<Json<Vec<Aut
 
 ## Purging old entries
 
-`authentication-log:purge` deletes every entry older than `AUTHENTICATION_LOG_PURGE_DAYS` days. Schedule it in your application:
+`authentication-log:purge` deletes the entries older than `AUTHENTICATION_LOG_PURGE_DAYS` days, except each user's last successful sign-in. Schedule it in your application:
 
 ```rust
 use laravel::config::Config;
@@ -143,6 +165,8 @@ fn schedule(schedule: &mut Schedule, _config: &Config) {
 }
 ```
 
+That last sign-in is kept however old it is, with its IP address and user agent. It is how the package knows that a user who comes back after a year from a new device should be told. If your retention policy doesn't allow it, call `forget_user` for the users who have been inactive for too long.
+
 `AuthenticationLog::forget_user(user_id)` deletes all of one user's entries. Call it when a user deletes their account; the table has no foreign key to your `users` table, so their entries are not deleted with them.
 
 ## Configuration
@@ -152,22 +176,21 @@ fn schedule(schedule: &mut Schedule, _config: &Config) {
 | `AUTHENTICATION_LOG_NOTIFY_NEW_DEVICE` | `true` | Email users when they sign in from a new device. |
 | `AUTHENTICATION_LOG_NOTIFY_FAILED` | `false` | Email users when a sign-in to their account fails. |
 | `AUTHENTICATION_LOG_FAILED_NOTIFY_WINDOW` | `60` | Minutes after a failed sign-in email during which the same user gets no other. Must be at least 1. |
-| `AUTHENTICATION_LOG_PURGE_DAYS` | `365` | How many days `authentication-log:purge` keeps entries. Must be at least 1. |
+| `AUTHENTICATION_LOG_PURGE_DAYS` | `365` | How many days `authentication-log:purge` keeps entries, other than each user's last successful sign-in. Must be at least 1. |
 
-Override them in `src/app.rs` if you prefer:
+To set them in code, add this to `configure()` in `src/app.rs`:
 
 ```rust
-Application::configure()
-    .with_config(|config, _| {
-        config.section_mut::<laravel_authentication_log::AuthenticationLogConfig>().purge_days = 90;
-    })
+.with_config(|config, _| {
+    config.section_mut::<laravel_authentication_log::AuthenticationLogConfig>().purge_days = 90;
+})
 ```
 
 ## Privacy and security
 
-- IP addresses and user agents are personal data under the GDPR and similar laws. Tell your users you keep them, keep them no longer than you need (lower `AUTHENTICATION_LOG_PURGE_DAYS` if a year is more than you need), schedule the purge, and call `forget_user` when a user asks to be erased.
+- IP addresses and user agents are personal data under the GDPR and similar laws. Tell your users you keep them, keep them no longer than you need (lower `AUTHENTICATION_LOG_PURGE_DAYS` if a year is more than you need), schedule the purge, which keeps each user's last sign-in, and call `forget_user` when a user asks to be erased.
 - The package never writes IP addresses or user agents to the application log, and its own errors don't contain them.
-- The emails are plain text and hold the time, IP address and user agent of the attempt, nothing else: no password, token or link.
+- The emails are plain text and hold the time, the IP address and the names of the browser and system of the attempt, nothing else: no password, token, link or text written by the client.
 - `failed` with `None` stores attempts against unknown accounts with no user. They are purged like the rest.
 - A new-device email is a signal, not a defense. Your login route must be [throttled](https://laravel.com/rust/docs/authentication#throttling-login-attempts); the package records attempts but doesn't limit them.
 - Failed sign-in emails are capped at one per user per `AUTHENTICATION_LOG_FAILED_NOTIFY_WINDOW` minutes, so failing sign-ins on purpose can't flood a user's inbox or your mail quota.
@@ -185,10 +208,18 @@ Application::configure()
 | `authentication-log.notifications.failed-login.enabled` | `AUTHENTICATION_LOG_NOTIFY_FAILED` |
 | `authentication-log.purge` | `AUTHENTICATION_LOG_PURGE_DAYS` |
 
+What differs:
+
+- A device is an IP address and a browser. The PHP package also compares the `Accept-Language` and `Accept-Encoding` headers.
+- The purge keeps each user's last successful sign-in; the PHP package deletes it too.
+- `FailedLogin` emails are limited to one per user and window.
+
 ## Limitations
 
 Not in 0.1:
 
+- The PHP package's suspicious activity detection, webhooks, trusted devices, session limits and CSV or JSON export.
+- Sign-ins made by a "remember me" cookie, which the application doesn't see.
 - Location by IP address (the PHP package uses `torann/geoip`).
 - Listening for authentication events, which Laravel Rust 0.2 doesn't have. When a release adds them, the package can listen for them and the calls above become optional.
 - Changing the email text or adding channels other than mail. The emails are in English.
