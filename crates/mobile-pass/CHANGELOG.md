@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.1 - 2026-12-24
 
 - Fixed: a route handler or a job can call `update_event` and `update_ticket`. Their futures weren't `Send`, so an application that did it didn't compile.
 - Fixed: `update_ticket` and `google_wallet_url` undid an event change when the model was loaded before it, in the database and, for every guest, in Google Wallet. Both now read the stored ticket, and `update_event` and `update_ticket` lock the tickets they change.
