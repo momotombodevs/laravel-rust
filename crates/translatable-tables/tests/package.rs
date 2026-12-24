@@ -60,6 +60,10 @@ impl Translatable for Post {
 }
 
 fn configure() -> ApplicationBuilder {
+    base().refresh_database()
+}
+
+fn base() -> ApplicationBuilder {
     Application::configure()
         .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_envs([
@@ -70,7 +74,6 @@ fn configure() -> ApplicationBuilder {
             ("TRANSLATABLE_TABLES_FALLBACK_LOCALE", "en"),
         ])
         .with_migrations(migrations())
-        .refresh_database()
         .with_providers(|providers| {
             providers.add(TranslatableTablesServiceProvider);
         })
@@ -86,6 +89,18 @@ fn configure() -> ApplicationBuilder {
 
 fn create() -> Application {
     configure().create()
+}
+
+/// `refresh_database` runs the whole test on one connection. Here the writes come from several.
+fn on_a_sqlite_file() -> Application {
+    let path = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("translations.sqlite");
+    let _ = std::fs::remove_file(&path);
+    base()
+        .with_env(
+            "DATABASE_URL",
+            format!("sqlite://{}?mode=rwc", path.display()),
+        )
+        .create()
 }
 
 fn with_fallback() -> Application {
@@ -650,4 +665,41 @@ async fn translated_queries_compile_to_bound_sql_on_postgres() {
     assert!(sql.text().contains("$3"), "{}", sql.text());
     assert!(!sql.text().contains("Hola"), "{}", sql.text());
     assert!(!sql.text().contains("'en'"), "{}", sql.text());
+}
+
+#[laravel::test(app = on_a_sqlite_file)]
+async fn simultaneous_saves_wait_for_each_other_on_sqlite(app: Application) {
+    app.command("migrate --force").await;
+    let mut posts = Vec::new();
+    for number in 0..10 {
+        let post = create!(Post {
+            slug: format!("post-{number}")
+        })
+        .await;
+        posts.push(post.unwrap().id);
+    }
+
+    for title in ["created", "updated"] {
+        let pending: Vec<_> = posts
+            .iter()
+            .map(|&id| {
+                laravel::task::spawn(async move {
+                    let post = Post::find(id).await?.or_abort(404)?;
+                    let translations = Translations::new()
+                        .set(&Locale::parse("en")?, "title", title)
+                        .set(&Locale::parse("es")?, "title", title);
+                    post.save_translations(translations).await
+                })
+            })
+            .collect();
+        for save in pending {
+            save.await.unwrap().unwrap();
+        }
+        let saved = PostTranslation::query()
+            .filter(PostTranslation::title.eq(title))
+            .count()
+            .await
+            .unwrap();
+        assert_eq!(saved, 20);
+    }
 }
