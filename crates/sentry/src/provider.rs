@@ -133,7 +133,7 @@ impl ServiceProvider for SentryServiceProvider {
         }
         app.config().section::<Handle>().set(sentry.clone());
         app.instance(sentry.clone());
-        logging::add_layers(app.logging(), sentry.settings());
+        logging::add_layers(app.logging(), sentry.settings(), sentry.application_hub());
 
         app.errors().report_all(move |error| {
             sentry.capture_error(error);

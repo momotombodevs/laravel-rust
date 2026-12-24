@@ -132,19 +132,11 @@ impl Sentry {
     }
 
     /// The hub for the work at hand: the request's own hub while a request is handled, which
-    /// carries its URL, headers and breadcrumbs, and the application's hub otherwise.
+    /// carries its URL, headers and breadcrumbs, the job's own while a worker runs one, and the
+    /// application's hub otherwise.
     #[must_use]
     pub fn hub(&self) -> Arc<Hub> {
-        let current = Hub::current();
-        let is_ours = current
-            .client()
-            .is_some_and(|client| Arc::ptr_eq(&client, &self.0.client));
-
-        if is_ours {
-            current
-        } else {
-            Arc::clone(&self.0.hub)
-        }
+        current_hub(&self.0.hub)
     }
 
     /// Reports an error the way the error handler does, with its causes, where it happened, its
@@ -225,6 +217,21 @@ impl Sentry {
 
     pub(crate) fn settings(&self) -> &Settings {
         &self.0.settings
+    }
+}
+
+/// The thread's hub when it sends to the application's client, or the application's hub.
+pub(crate) fn current_hub(application_hub: &Arc<Hub>) -> Arc<Hub> {
+    let current = Hub::current();
+    let is_ours = match (current.client(), application_hub.client()) {
+        (Some(current), Some(application)) => Arc::ptr_eq(&current, &application),
+        _ => false,
+    };
+
+    if is_ours {
+        current
+    } else {
+        Arc::clone(application_hub)
     }
 }
 

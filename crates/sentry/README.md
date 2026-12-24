@@ -143,7 +143,7 @@ pub async fn legacy_checkout(sentry: Inject<Sentry>) -> &'static str {
 
 To report an error, pass it to `laravel::report(error)`: it goes through the error handler, so it is logged and reported like any other failure.
 
-`Sentry::current()` returns the service in code that runs inside the application, such as handlers, middleware, jobs and commands. It returns `None` without a DSN, and in a task spawned with `tokio::spawn`, which runs outside the application's context. `sentry.hub()` is the request's own hub while a request is handled, for anything else the `sentry` crate offers, such as `configure_scope`. The crate is re-exported as `sentry_laravel_rust::sentry`, so you don't need to add it to your `Cargo.toml`.
+`Sentry::current()` returns the service in code that runs inside the application, such as handlers, middleware, jobs and commands. It returns `None` without a DSN, and in a task spawned with `tokio::spawn`, which runs outside the application's context. `sentry.hub()` is the request's own hub while a request is handled, and the job's own while a worker runs one, for anything else the `sentry` crate offers, such as `configure_scope`. The crate is re-exported as `sentry_laravel_rust::sentry`, so you don't need to add it to your `Cargo.toml`.
 
 ## Performance
 
@@ -269,7 +269,7 @@ Version 0.1 doesn't include:
 - stack traces with more than one frame (see [What is reported](#what-is-reported));
 - request bodies and uploaded files, which are never sent.
 
-Each request has breadcrumbs of its own. Outside requests, as in a queue worker, breadcrumbs are kept per thread, as the `sentry` crate does, so a job's event may also show log lines of an earlier job that ran on the same thread.
+Each request, and each job a worker runs, has breadcrumbs of its own. A job on the `sync` connection shares those of the request or command that dispatched it. In other commands, scheduled tasks and background work, breadcrumbs are kept per thread, as the `sentry` crate does, so an event may also show log lines of other work that ran on the same thread.
 
 ## Compatibility
 
