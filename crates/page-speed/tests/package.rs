@@ -8,6 +8,7 @@
 
 use laravel::foundation::ApplicationBuilder;
 use laravel::http::{Response, Streamed};
+use laravel::routing::Router;
 use laravel::stream;
 use laravel::testing::prelude::*;
 use laravel_page_speed::{
@@ -115,6 +116,7 @@ fn configure() -> ApplicationBuilder {
                 route
                     .get("/prefetch", async || html(LINKS))
                     .middleware(insert_dns_prefetch);
+                add_etag_routes(route);
                 route
                     .get("/json", async || {
                         Response::new(JSON).with_header("content-type", "application/json")
@@ -174,6 +176,24 @@ fn configure() -> ApplicationBuilder {
                     .middleware(page_speed);
             });
         })
+}
+
+fn add_etag_routes(route: &mut Router) {
+    route
+        .get("/etag", async || {
+            html(PAGE).with_header("etag", "\"orders-1\"")
+        })
+        .middleware(page_speed);
+    route
+        .get("/etag/weak", async || {
+            html(PAGE).with_header("etag", "W/\"orders-1\"")
+        })
+        .middleware(page_speed);
+    route
+        .get("/etag/unchanged", async || {
+            html("<p>a b</p>").with_header("etag", "\"orders-1\"")
+        })
+        .middleware(page_speed);
 }
 
 fn create() -> Application {
@@ -396,6 +416,17 @@ async fn dns_is_prefetched_for_other_hosts_only(app: Application) {
         "{optimized}"
     );
     assert_eq!(optimized.matches("dns-prefetch").count(), 1, "{optimized}");
+}
+
+#[laravel::test(app = create)]
+async fn the_etag_of_a_changed_page_becomes_weak(app: Application) {
+    for (path, etag) in [
+        ("/etag", "W/\"orders-1\""),
+        ("/etag/weak", "W/\"orders-1\""),
+        ("/etag/unchanged", "\"orders-1\""),
+    ] {
+        app.get(path).await.assert_ok().assert_header("etag", etag);
+    }
 }
 
 #[laravel::test]

@@ -1,8 +1,8 @@
 use laravel::axum::body::{Body, HttpBody, to_bytes};
 use laravel::http::header::{
-    CACHE_CONTROL, CONTENT_DISPOSITION, CONTENT_ENCODING, CONTENT_LENGTH, CONTENT_TYPE,
+    CACHE_CONTROL, CONTENT_DISPOSITION, CONTENT_ENCODING, CONTENT_LENGTH, CONTENT_TYPE, ETAG,
 };
-use laravel::http::{HeaderValue, Method, Next, Request, Response, StatusCode};
+use laravel::http::{HeaderMap, HeaderValue, Method, Next, Request, Response, StatusCode};
 
 use crate::config::PageSpeedConfig;
 use crate::error::PageSpeedError;
@@ -52,6 +52,9 @@ pub(crate) async fn optimize(
         parts
             .headers
             .insert(CONTENT_LENGTH, HeaderValue::from(optimized.len()));
+        if original != optimized {
+            weaken_etag(&mut parts.headers);
+        }
         Body::from(optimized)
     } else {
         tracing::warn!(
@@ -63,6 +66,19 @@ pub(crate) async fn optimize(
     Ok(Response::from_http(
         laravel::axum::http::Response::from_parts(parts, body),
     ))
+}
+
+/// A strong `ETag` promises the exact bytes the application rendered. A weak one names the same
+/// page, and `If-None-Match` still matches it.
+fn weaken_etag(headers: &mut HeaderMap) {
+    let weak = headers
+        .get(ETAG)
+        .map(HeaderValue::as_bytes)
+        .filter(|etag| !etag.starts_with(b"W/"))
+        .and_then(|etag| HeaderValue::from_bytes(&[b"W/", etag].concat()).ok());
+    if let Some(weak) = weak {
+        headers.insert(ETAG, weak);
+    }
 }
 
 fn is_optimizable(response: &Response, max_bytes: usize) -> bool {
