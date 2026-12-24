@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.1 - 2026-12-24
+
+- Security: `APP_DEBUG=true` alone turns Clockwork on only when `APP_ENV` is `local`, `testing`, `development` or `dev`. It did so in every environment not named exactly `production`. Set `CLOCKWORK_ENABLE=true` to use it in others, such as `staging`.
+- Security: `prod` and `live`, and any letter case of them and of `production`, count as production, where Clockwork needs `CLOCKWORK_ALLOW_PRODUCTION=true`.
+- Security: a token is valid only when the application issued it. Any bcrypt hash of the password was accepted, so a client could try passwords without the login's limit, or slow the server down with an expensive hash. The extension asks for the password again after the update.
+- Security: the query string is no longer stored in `Referer` and other headers that repeat a URL, and headers whose name contains `credential` or `jwt` are redacted.
+- Fixed: `CLOCKWORK_AUTHENTICATION=true`, as in the PHP package, takes the password from `CLOCKWORK_AUTHENTICATION_PASSWORD`; it made `true` the password. Without that variable the application doesn't start while Clockwork is on. `false` asks for no password.
+- Fixed: a damaged request file is skipped instead of making the lists that include it answer `500`.
+- Added the copyright notice of `itsgoingd/clockwork` to the license.
+
 ## 0.1.0 - 2026-12-07
 
 - Record each request's method, URL, headers, status, duration and log entries, and its database queries with the `database` feature.

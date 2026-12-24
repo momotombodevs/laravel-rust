@@ -11,8 +11,10 @@ use crate::storage::RequestStore;
 
 const REDACTED: &str = "[redacted]";
 const SECRET_HEADERS: [&str; 2] = ["cookie", "set-cookie"];
-const SECRET_HEADER_WORDS: [&str; 9] = [
+const SECRET_HEADER_WORDS: [&str; 11] = [
     "auth",
+    "credential",
+    "jwt",
     "token",
     "secret",
     "password",
@@ -21,6 +23,15 @@ const SECRET_HEADER_WORDS: [&str; 9] = [
     "csrf",
     "xsrf",
     "signature",
+];
+
+// They repeat a URL, whose query string may hold a token.
+const URL_HEADERS: [&str; 5] = [
+    "referer",
+    "x-forwarded-uri",
+    "x-original-uri",
+    "x-original-url",
+    "x-rewrite-url",
 ];
 
 /// Records each request and adds the `X-Clockwork-Id` and `X-Clockwork-Version` headers that the
@@ -89,13 +100,19 @@ fn recorded_headers(headers: &HeaderMap) -> BTreeMap<String, Vec<String>> {
         let value = if is_secret_header(name) {
             REDACTED.to_owned()
         } else {
-            value
-                .to_str()
-                .map_or_else(|_| REDACTED.to_owned(), truncated)
+            match value.to_str() {
+                Ok(url) if URL_HEADERS.contains(&name) => truncated(without_query(url)),
+                Ok(value) => truncated(value),
+                Err(_) => REDACTED.to_owned(),
+            }
         };
         recorded.entry(name.to_owned()).or_default().push(value);
     }
     recorded
+}
+
+fn without_query(url: &str) -> &str {
+    url.split(['?', '#']).next().unwrap_or_default()
 }
 
 fn is_secret_header(name: &str) -> bool {

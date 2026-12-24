@@ -43,14 +43,8 @@ pub async fn show_extended_request(params: Params<RequestId>) -> laravel::Result
 
 /// `GET /__clockwork/latest`: the newest recorded request, or `404` when none is stored.
 pub async fn show_latest_request() -> laravel::Result<Json<Value>> {
-    let store = RequestStore::open()?;
-    let latest = store
-        .ids()
-        .await?
-        .pop()
-        .ok_or_else(|| laravel::abort(404))?;
-    store
-        .find(&latest)
+    RequestStore::open()?
+        .latest()
         .await?
         .map(Json)
         .ok_or_else(|| laravel::abort(404))

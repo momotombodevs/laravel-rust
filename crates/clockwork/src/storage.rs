@@ -38,11 +38,17 @@ impl RequestStore {
         Ok(())
     }
 
+    /// The stored request, or `None` when it's missing or its file is damaged, such as one the
+    /// application was writing when it was killed.
     pub(crate) async fn find(&self, id: &RequestId) -> laravel::Result<Option<Value>> {
         match self.disk.get_with_limit(&path(id), MAX_FILE_BYTES).await {
-            Ok(contents) => Ok(Some(
-                serde_json::from_slice(&contents).map_err(ClockworkError::from)?,
-            )),
+            Ok(contents) => match serde_json::from_slice(&contents) {
+                Ok(request) => Ok(Some(request)),
+                Err(error) => {
+                    tracing::warn!(%id, %error, "Clockwork skipped a damaged request file");
+                    Ok(None)
+                }
+            },
             Err(error) if error.is::<NotFound>() => Ok(None),
             Err(error) => Err(error),
         }
@@ -54,6 +60,15 @@ impl RequestStore {
             requests.extend(self.find(id).await?);
         }
         Ok(requests)
+    }
+
+    pub(crate) async fn latest(&self) -> laravel::Result<Option<Value>> {
+        for id in self.ids().await?.iter().rev() {
+            if let Some(request) = self.find(id).await? {
+                return Ok(Some(request));
+            }
+        }
+        Ok(None)
     }
 
     pub(crate) async fn ids(&self) -> laravel::Result<Vec<RequestId>> {

@@ -4,11 +4,14 @@
 //! A Rust port of [`itsgoingd/clockwork`](https://github.com/itsgoingd/clockwork). A development
 //! tool: never enable it in production.
 //!
-//! ```ignore
-//! Application::configure()
-//!     .with_providers(|providers| {
-//!         providers.add(laravel_clockwork::ClockworkServiceProvider);
-//!     })
+//! ```no_run
+//! use laravel::Application;
+//! use laravel_clockwork::ClockworkServiceProvider;
+//!
+//! let app = Application::configure().with_providers(|providers| {
+//!     providers.add(ClockworkServiceProvider);
+//! });
+//! # let _ = app;
 //! ```
 
 mod collector;
