@@ -1,10 +1,12 @@
+use std::sync::Arc;
+
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use laravel::db;
 use laravel::http::Download;
 use laravel::model::{create, update};
 use laravel::stream::{self, StreamExt};
 use laravel::time::ZonedDateTime;
+use laravel::{db, task};
 
 use crate::apple::{
     AppleSettings, AppleWallet, PKPASS_CONTENT_TYPE, PassIdentity, PushResult, WebService,
@@ -265,7 +267,7 @@ impl MobilePass {
     /// The signed `.pkpass` file for Apple Wallet. The equivalent of `generate()` in PHP.
     pub async fn generate(&self) -> laravel::Result<Vec<u8>> {
         let apple = laravel::resolve::<AppleWallet>().await?.settings()?;
-        Ok(self.pkpass(&apple)?)
+        self.pkpass(apple).await
     }
 
     /// A response that adds the pass to Apple Wallet when opened on an iPhone. The equivalent of
@@ -391,7 +393,7 @@ impl MobilePass {
             passes.first(),
         ) {
             (Ok(google), Some(pass)) => {
-                google_outcome(google.save_class(event_id.as_str(), &pass.content).await)
+                google_outcome(google.update_event(event_id.as_str(), &pass.content).await)
             }
             (Ok(_), None) => GoogleUpdate::NoTickets,
             (Err(error), _) => google_unavailable(error),
@@ -401,7 +403,7 @@ impl MobilePass {
         Ok(UpdateReport::new(passes.len(), apple, google))
     }
 
-    pub(crate) fn pkpass(&self, apple: &AppleSettings) -> Result<Vec<u8>, MobilePassError> {
+    pub(crate) async fn pkpass(&self, apple: Arc<AppleSettings>) -> laravel::Result<Vec<u8>> {
         let identity = PassIdentity {
             team_id: &apple.team_id,
             pass_type_id: &apple.pass_type_id,
@@ -412,11 +414,9 @@ impl MobilePass {
             url,
             authentication_token: &self.authentication_token,
         });
-        apple.package(&event_ticket_pass(
-            &self.content,
-            &identity,
-            web_service.as_ref(),
-        ))
+        let pass_json = event_ticket_pass(&self.content, &identity, web_service.as_ref());
+        // Signing and compressing take long enough to hold up the other requests of the thread.
+        Ok(task::spawn_blocking(move || apple.package(&pass_json)).await??)
     }
 
     pub(crate) fn has_authentication_token(&self, presented: &str) -> bool {

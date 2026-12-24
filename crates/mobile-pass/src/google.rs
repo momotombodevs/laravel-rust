@@ -167,21 +167,22 @@ impl GoogleSettings {
         let event = &ticket.event;
         let language = &ticket.labels.language;
         let mut date_time = json!({ "start": w3c(&event.start_date) });
-        let mut venue = json!({ "name": localized(language, &event.venue_name) });
+        // Google requires an address, so a venue without one sends its name.
+        let address = event.venue_address.as_ref().unwrap_or(&event.venue_name);
         let mut class = json!({
             "id": self.class_id(event_id),
             "issuerName": self.issuer_name,
             "reviewStatus": "UNDER_REVIEW",
             "eventName": localized(language, &event.name),
+            "venue": {
+                "name": localized(language, &event.venue_name),
+                "address": localized(language, address),
+            },
         });
         if let (Some(end), Value::Object(date_time)) = (&event.end_date, &mut date_time) {
             date_time.insert("end".to_owned(), Value::String(w3c(end)));
         }
-        if let (Some(address), Value::Object(venue)) = (&event.venue_address, &mut venue) {
-            venue.insert("address".to_owned(), localized(language, address));
-        }
         if let Value::Object(class) = &mut class {
-            class.insert("venue".to_owned(), venue);
             class.insert("dateTime".to_owned(), date_time);
             if let Some(background) = ticket.colors.background {
                 class.insert(
@@ -247,14 +248,28 @@ impl GoogleSettings {
         Ok(format!("{SAVE_URL}{token}"))
     }
 
-    pub(crate) async fn save_class(
+    /// Changes the event, which every ticket shares. An end date that was removed is removed in
+    /// Google Wallet too.
+    pub(crate) async fn update_event(
         &self,
         event_id: &str,
         ticket: &EventTicket,
     ) -> Result<(), MobilePassError> {
         let class = self.event_ticket_class(event_id, ticket);
-        self.upsert("eventTicketClass", &self.class_id(event_id), &class)
-            .await
+        let mut changes = class.clone();
+        // A patch leaves alone the fields it doesn't name, and removes the ones it sets to null.
+        if ticket.event.end_date.is_none()
+            && let Some(Value::Object(date_time)) = changes.get_mut("dateTime")
+        {
+            date_time.insert("end".to_owned(), Value::Null);
+        }
+        self.upsert(
+            "eventTicketClass",
+            &self.class_id(event_id),
+            &class,
+            &changes,
+        )
+        .await
     }
 
     pub(crate) async fn save_ticket(
@@ -263,10 +278,17 @@ impl GoogleSettings {
         serial_number: &str,
         ticket: &EventTicket,
     ) -> Result<(), MobilePassError> {
-        self.save_class(event_id, ticket).await?;
+        let class = self.event_ticket_class(event_id, ticket);
+        self.upsert("eventTicketClass", &self.class_id(event_id), &class, &class)
+            .await?;
         let object = self.event_ticket_object(event_id, serial_number, ticket);
-        self.upsert("eventTicketObject", &self.object_id(serial_number), &object)
-            .await
+        self.upsert(
+            "eventTicketObject",
+            &self.object_id(serial_number),
+            &object,
+            &object,
+        )
+        .await
     }
 
     /// Changes the guest's ticket and leaves the event, which every ticket shares, as it is. The
@@ -299,25 +321,27 @@ impl GoogleSettings {
         }
     }
 
-    async fn upsert(&self, resource: &str, id: &str, body: &Value) -> Result<(), MobilePassError> {
-        if self.patch(resource, id, body).await? {
+    /// Changes the resource, or creates it when Google Wallet doesn't have it.
+    async fn upsert(
+        &self,
+        resource: &str,
+        id: &str,
+        new: &Value,
+        changes: &Value,
+    ) -> Result<(), MobilePassError> {
+        if self.patch(resource, id, changes).await? {
             return Ok(());
         }
 
         let token = self.access_token().await?;
-        let inserted = send(
-            self.http.post(format!("{API_URL}/{resource}")),
-            &token,
-            body,
-        )
-        .await?;
+        let inserted = send(self.http.post(format!("{API_URL}/{resource}")), &token, new).await?;
         if inserted.successful() {
             return Ok(());
         }
         if inserted.status() != 409 {
             return Err(refused("POST", resource, &inserted));
         }
-        if self.patch(resource, id, body).await? {
+        if self.patch(resource, id, changes).await? {
             Ok(())
         } else {
             Err(MobilePassError::Google(format!(
