@@ -1,6 +1,7 @@
 //! What ties the merger to a Laravel Rust application: storage disks and HTTP responses.
 
-use laravel::http::Download;
+use laravel::http::header::CONTENT_DISPOSITION;
+use laravel::http::{Download, IntoResponse};
 use laravel::{storage, task};
 
 use crate::merger::{MergedPdf, PdfMerger};
@@ -48,33 +49,22 @@ impl MergedPdf {
     /// A response that shows the merged document in the browser instead of saving it.
     /// The equivalent of `stream()` in PHP.
     pub fn inline(self) -> Download {
-        let disposition = format!("inline; filename=\"{}\"", header_safe(&self.file_name));
+        let disposition = inline_disposition(&self.file_name);
         Download::new(self.file_name, self.bytes)
             .content_type("application/pdf")
             .with_header("content-disposition", disposition)
     }
 }
 
-/// A file name that fits in a quoted header parameter: ASCII only, without quotes or
-/// backslashes.
-fn header_safe(name: &str) -> String {
-    name.chars()
-        .map(|character| match character {
-            '"' | '\\' => '_',
-            character if character.is_ascii() && !character.is_ascii_control() => character,
-            _ => '_',
-        })
-        .collect()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::header_safe;
-
-    #[test]
-    fn header_names_are_ascii_without_quotes() {
-        assert_eq!(header_safe("Factura 0001.pdf"), "Factura 0001.pdf");
-        assert_eq!(header_safe("a\"b\\c.pdf"), "a_b_c.pdf");
-        assert_eq!(header_safe("año.pdf"), "a_o.pdf");
-    }
+/// The `content-disposition` of a PDF shown in the browser, with the file name written as
+/// [`Download`] writes it: an ASCII name, and the exact one when it has other characters.
+fn inline_disposition(file_name: &str) -> String {
+    let attachment = Download::new(file_name, "").into_response();
+    let parameters = attachment
+        .headers()
+        .get(CONTENT_DISPOSITION)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.strip_prefix("attachment"))
+        .unwrap_or_default();
+    format!("inline{parameters}")
 }

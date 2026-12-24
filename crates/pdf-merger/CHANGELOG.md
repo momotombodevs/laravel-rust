@@ -9,6 +9,7 @@
 - Fixed: a link to a page that was left out opens nothing. It opened whatever page took its place.
 - Fixed: a damaged page that isn't selected no longer stops the merge, and the error of one that is names the page.
 - Fixed: the message of `PdfMergeError::Encrypted` says that the password may be wrong, not only missing.
+- Fixed: `inline()` keeps the accents and other non-ASCII characters of the file name, as `download()` does.
 - Changed: `duplex_merge` also adds a blank page after the last document when it has an odd number of pages, as the PHP package does.
 - Changed: `add_from_disk` reads the PDF outside the application's async threads.
 - Added the copyright notice of `webklex/laravel-pdfmerger` to the license.
