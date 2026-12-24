@@ -7,6 +7,7 @@ use crate::paths::SkipPaths;
 /// Applications can override any field in their `with_config` callback:
 /// `config.section_mut::<PageSpeedConfig>().enable = false;`
 #[derive(Debug, Clone, Section)]
+#[non_exhaustive]
 pub struct PageSpeedConfig {
     /// Whether the middleware change responses at all. Turn it off locally to debug the markup
     /// your views render.
