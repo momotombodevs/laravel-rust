@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.0 - 2026-12-24
+
+- Breaking: requires Laravel Rust 0.5. For Laravel Rust 0.2, stay on 0.1.
+- Breaking: `SentryConfig` is `#[non_exhaustive]`, so a new setting is no longer a breaking change. Change it with `config.section_mut`, as before; a struct literal no longer compiles.
+
 ## 0.1.1 - 2026-12-24
 
 - Fixed: the application no longer keeps running after it should stop when Sentry accepts a connection and never answers. It stops once `shutdown_timeout` is over, and `Sentry::flush` keeps to its timeout even when the queue is full.
