@@ -9,10 +9,10 @@ use laravel::str::Str;
 ///
 /// ```no_run
 /// // database/migrations/2026_12_07_000001_create_post_translations_table.rs
-/// use laravel::db::AnyTransaction;
+/// use laravel::db::Transaction;
 /// use laravel_translatable_tables::translations_table;
 ///
-/// pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+/// pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
 ///     translations_table(tx.schema(), "posts", |table| {
 ///         table.string("title");
 ///         table.text("body").nullable();
