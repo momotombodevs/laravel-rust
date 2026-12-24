@@ -164,8 +164,9 @@ impl Sentry {
         self.hub().capture_message(message, level)
     }
 
-    /// Waits until the events sent so far have been delivered, for up to `timeout`. Returns whether
-    /// they were. It blocks the thread, so call it from `laravel::task::spawn_blocking` in async code.
+    /// Waits until the queue of events is empty, for up to `timeout`. Returns whether it is, not
+    /// whether Sentry accepted the events: `sentry:test` checks that. It blocks the thread, so call
+    /// it from `laravel::task::spawn_blocking` in async code.
     pub fn flush(&self, timeout: Duration) -> bool {
         let client = Arc::clone(&self.0.client);
 

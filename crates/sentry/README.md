@@ -241,7 +241,19 @@ The provider adds two middleware when `SENTRY_DSN` is set: `capture_request` to 
 
 ## Delivery
 
-Events are queued and sent in the background, so reporting never makes a request wait. When the application stops, events still queued are sent for up to two seconds, so failures of short commands are not lost. Change that limit with `shutdown_timeout` in [`with_options`](#sentry-options). To wait for delivery yourself, call `sentry.flush(timeout)`, which blocks the thread: in async code, call it inside `laravel::task::spawn_blocking`.
+Events are queued and sent in the background, so reporting never makes a request wait. When the application stops, events still queued are sent for up to two seconds, so failures of short commands are not lost. The application then stops even if Sentry hasn't answered. Change that limit with `shutdown_timeout` in [`with_options`](#sentry-options).
+
+As in Sentry's PHP SDK, each event has two seconds to connect and five in all. An event that takes longer, or that Sentry refuses, is given up: the package doesn't retry it.
+
+The queue holds 30 events. While it is full, as when a command reports hundreds of errors in a row, new events are dropped without a warning. If your application reports in bursts, make it larger:
+
+```rust
+SentryServiceProvider::new().with_options(|options| options.transport_channel_capacity(1000))
+```
+
+A larger queue takes memory while Sentry is slow, and may need a longer `shutdown_timeout` to be sent when the application stops. To wait for delivery yourself, call `sentry.flush(timeout)`, which blocks the thread: in async code, call it inside `laravel::task::spawn_blocking`. It returns `true` when the queue is empty, not when Sentry has accepted the events.
+
+These limits are the package's own transport's. A `transport` you set in `with_options` keeps its own.
 
 ## Coming from PHP
 
@@ -258,6 +270,8 @@ Events are queued and sent in the background, so reporting never makes a request
 | `\Sentry\captureMessage(..)` | `sentry.capture_message(..)` |
 | `\Sentry\captureException($e)` | `laravel::report(error)` |
 | `\Sentry\configureScope(fn ($scope) => $scope->setUser([...]))` | `sentry_laravel_rust::set_user(id)` |
+
+For what `sentry/sentry-laravel` does and this package doesn't, see [Limitations](#limitations).
 
 ## Limitations
 
