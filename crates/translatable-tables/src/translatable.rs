@@ -140,7 +140,8 @@ pub trait Translatable: Model {
         }
     }
 
-    /// The translation in `locale`, or else in `TRANSLATABLE_TABLES_FALLBACK_LOCALE`.
+    /// The translation in `locale`, or else in `TRANSLATABLE_TABLES_FALLBACK_LOCALE`. Without
+    /// loaded translations, falling back runs a second query.
     ///
     /// # Errors
     ///
@@ -206,7 +207,8 @@ pub trait Translatable: Model {
         }
     }
 
-    /// Creates or updates the translation of each locale in `translations`, in one transaction.
+    /// Creates or updates the translation of each locale in `translations`, in one transaction, on
+    /// the connection that the model was read from.
     ///
     /// Each locale's row is upserted on the unique (foreign key, `locale`) index, so saving the
     /// same translations again changes nothing. Attributes that `translations` doesn't set keep

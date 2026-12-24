@@ -8,20 +8,19 @@
 
 use std::sync::{Arc, Mutex};
 
+use laravel::config::database::ConnectionConfig;
 use laravel::db::{self, Builder, Direction};
 use laravel::foundation::ApplicationBuilder;
 use laravel::http::{Next, Request, Response, middleware};
 use laravel::model::{HasMany, Relation, create, model};
 use laravel::prelude::*;
+use laravel::str::Uuid;
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
 use laravel_translatable_tables::{
     Locale, Locales, Translatable, TranslatableError, TranslatableTablesConfig,
     TranslatableTablesServiceProvider, TranslationQueries, Translations,
 };
-
-use laravel::config::database::ConnectionConfig;
-use laravel::str::Uuid;
 
 laravel::db::migrations!(fn migrations = "tests/migrations");
 
@@ -459,6 +458,28 @@ async fn order_by_translation_orders_by_the_current_locale() {
     };
     assert_eq!(slugs(&ascending), ["two", "one", "four", "three"]);
     assert_eq!(slugs(&descending), ["four", "one", "two", "three"]);
+}
+
+#[laravel::test(app = create)]
+async fn the_translated_order_can_be_paginated_by_number_but_not_by_cursor() {
+    for (slug, title) in [("b", "Banana"), ("a", "Apple"), ("c", "Cherry")] {
+        post(slug, &[("en", title)]).await;
+    }
+    let query = Post::query();
+    let query = query.order_by_translation("title", Direction::Asc).unwrap();
+
+    let page = query.paginate(2).await.unwrap();
+    let simple = query.simple_paginate(2).await.unwrap();
+
+    let slugs = |posts: &[Post]| {
+        posts
+            .iter()
+            .map(|post| post.slug.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(slugs(page.items()), ["a", "b"]);
+    assert_eq!(slugs(simple.items()), ["a", "b"]);
+    assert!(query.cursor_paginate(2).await.is_err());
 }
 
 #[laravel::test(app = create)]

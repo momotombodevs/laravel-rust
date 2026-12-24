@@ -10,7 +10,7 @@ use crate::locale::Locales;
 ///
 /// The service provider checks them when the application boots: every locale must be a
 /// language tag such as `en` or `pt-BR`, and the default and fallback locales must be among
-/// [`locales`](Self::locales). Applications can override any field in their `with_config`
+/// [`locales`](field@Self::locales). Applications can override any field in their `with_config`
 /// callback:
 /// `config.section_mut::<TranslatableTablesConfig>().use_fallback = true;`
 #[derive(Debug, Clone, Section)]

@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Security: `save_translations` writes to the connection the model was read from. With several databases, such as one per tenant, it wrote to the default one, and could overwrite the translation of another model with the same key.
+- Fixed: translations with a `Uuid` or `Ulid` key are saved. The insert failed because the key was missing.
+- Fixed: docs.rs can build the documentation.
+- Documented: falling back runs a second query unless the translations are loaded, and `cursor_paginate` doesn't support `order_by_translation`.
+- Added the copyright notices of `Astrotomic/laravel-translatable` to the license.
+
 ## 0.1.0 - 2026-12-07
 
 - `Translatable` trait for models whose translations live in a table per model, one row per locale.
